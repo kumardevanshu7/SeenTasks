@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Calendar, Timer, X } from "lucide-react";
-import { FLOW_COLORS, is1HrWorkFlow } from "../lib/flowService";
+import { Calendar, Check, Timer, X } from "lucide-react";
+import { FLOW_COLORS, FLOW_COLOR_CATEGORIES, is1HrWorkFlow } from "../lib/flowService";
 import { labelColorInk } from "../lib/quickTaskService";
 import { calculateDayCount, todayKey } from "../lib/date";
 import { useTaskStore } from "../store/useTaskStore";
@@ -20,15 +20,23 @@ export default function CreateFlowModal({ open, onClose, onCreate, defaultEveryd
   const [endDate, setEndDate] = useState("");
   const [labelIds, setLabelIds] = useState([]);
   const [anyOrder, setAnyOrder] = useState(is1Hr);
+  const [activeColorCategory, setActiveColorCategory] = useState("all");
 
   const durationDays = useMemo(() => {
     return startDate && endDate ? calculateDayCount(startDate, endDate) : null;
   }, [startDate, endDate]);
 
+  const activeColorObj = FLOW_COLORS.find((c) => c.id === colorId) || FLOW_COLORS[0];
+  const displayedCategories =
+    activeColorCategory === "all"
+      ? FLOW_COLOR_CATEGORIES
+      : FLOW_COLOR_CATEGORIES.filter((cat) => cat.id === activeColorCategory);
+
   useEffect(() => {
     if (!open) {
       setName("");
       setColorId(FLOW_COLORS[0].id);
+      setActiveColorCategory("all");
       setEveryday(defaultEveryday);
       setIs1HrWork(false);
       setStartDate(todayKey());
@@ -254,23 +262,75 @@ export default function CreateFlowModal({ open, onClose, onCreate, defaultEveryd
               )}
 
               <div className="workspace-color-field">
-                <span className="workspace-color-label">Theme color</span>
-                <div className="workspace-color-row" role="radiogroup" aria-label="Flow color">
-                  {FLOW_COLORS.map((c) => {
-                    const selected = colorId === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        aria-label={c.id}
-                        className={`workspace-color-swatch${selected ? " is-selected" : ""}`}
-                        style={{ background: c.value }}
-                        onClick={() => setColorId(c.id)}
-                      />
-                    );
-                  })}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                  <span className="workspace-color-label">Theme color</span>
+                  <span style={{ fontSize: "11px", color: "var(--muted)", fontWeight: 500 }}>
+                    {activeColorObj.name} · {FLOW_COLORS.length} shades
+                  </span>
+                </div>
+
+                {/* Category tabs */}
+                <div className="label-category-tabs" role="tablist" aria-label="Theme color categories">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeColorCategory === "all"}
+                    className={`label-category-tab${activeColorCategory === "all" ? " is-active" : ""}`}
+                    onClick={() => setActiveColorCategory("all")}
+                  >
+                    All ({FLOW_COLORS.length})
+                  </button>
+                  {FLOW_COLOR_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeColorCategory === cat.id}
+                      className={`label-category-tab${activeColorCategory === cat.id ? " is-active" : ""}`}
+                      onClick={() => setActiveColorCategory(cat.id)}
+                    >
+                      {cat.name} ({cat.colors.length})
+                    </button>
+                  ))}
+                </div>
+
+                {/* Swatches grouped by category */}
+                <div className="label-color-scroll-area">
+                  {displayedCategories.map((cat) => (
+                    <div key={cat.id} className="label-category-section">
+                      <div className="label-category-title">
+                        <span>{cat.name}</span>
+                        <span className="label-category-count">{cat.colors.length} shades</span>
+                      </div>
+                      <div className="workspace-color-row" role="radiogroup" aria-label={cat.name}>
+                        {cat.colors.map((c) => {
+                          const selected = colorId === c.id;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              aria-label={`${c.name} (${cat.name})`}
+                              title={`${c.name} · ${cat.name}`}
+                              className={`workspace-color-swatch${selected ? " is-selected" : ""}`}
+                              style={{
+                                background: c.value,
+                                boxShadow: selected
+                                  ? `0 0 0 2px var(--canvas, #fff), 0 0 0 3.5px ${c.ink}`
+                                  : `inset 0 0 0 1px ${c.ink}33`,
+                              }}
+                              onClick={() => setColorId(c.id)}
+                            >
+                              {selected && (
+                                <Check size={13} style={{ color: c.ink }} strokeWidth={2.8} />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

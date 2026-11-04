@@ -1918,6 +1918,9 @@ p, h1, h2, h3, h4 { margin: 0; }
   border: 2px solid transparent;
   border-radius: 50%;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.06);
   transition: transform .14s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .14s ease, border-color .14s ease;
 }
@@ -1928,6 +1931,135 @@ p, h1, h2, h3, h4 { margin: 0; }
   border-color: var(--ink);
   box-shadow: 0 0 0 2px rgba(255,255,255,.95), 0 0 0 3.5px var(--ink);
   transform: scale(1.1);
+}
+
+/* Label Colors & Categories */
+.label-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface-card, rgba(0, 0, 0, 0.03));
+  border: 1px dashed var(--border, rgba(0, 0, 0, 0.14));
+  border-radius: 10px;
+}
+.label-preview-hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.label-active-color-name {
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: auto;
+  opacity: 0.85;
+}
+.label-category-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.label-category-tabs::-webkit-scrollbar {
+  display: none;
+}
+.label-category-tab {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  background: var(--surface-card, #fff);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.label-category-tab:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.label-category-tab.is-active {
+  background: var(--ink);
+  color: var(--canvas, #fff);
+  border-color: var(--ink);
+}
+.label-color-scroll-area {
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+}
+.label-category-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.label-category-title {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.label-category-count {
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+/* Flow Page Calendar DateStrip & Schedule Badges */
+.flow-date-strip-section {
+  margin: 12px 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.flow-date-strip-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+.flow-date-strip-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.3px;
+}
+.flow-today-btn {
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  height: 26px;
+  line-height: 1;
+}
+.flow-step-schedule-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  line-height: 1.3;
+}
+.flow-step-schedule-pill.is-active-on-day {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid rgba(22, 101, 52, 0.2);
+}
+.flow-step-schedule-pill.is-off-on-day {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid rgba(100, 116, 139, 0.2);
 }
 
 .workspace-topbar {

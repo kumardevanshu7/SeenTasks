@@ -2,36 +2,102 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { ArrowDown, ArrowLeft, ArrowUp, Archive, Calendar, Check, CheckCircle2, ChevronDown, Lock, Pause, Pencil, Play, Plus, Repeat, RotateCcw, Sparkles, Star, Timer, Trash2, Trophy, X } from "lucide-react";
 import OnePasswordGate from "../components/OnePasswordGate";
+import DateStrip from "../components/DateStrip";
 import { useTaskStore } from "../store/useTaskStore";
-import { FLOW_COLORS, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, get1HrTaskSuggestions, getStepCadenceLabel, getStepNextActiveDay, is1HrWorkCategory, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
+import { FLOW_COLORS, FLOW_COLOR_CATEGORIES, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, get1HrTaskSuggestions, getStepCadenceLabel, getStepNextActiveDay, is1HrWorkCategory, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
 import { labelColorInk } from "../lib/quickTaskService";
 import { calculateDayCount, daysBetween, formatFriendly, todayKey, toKey } from "../lib/date";
 import { playTickSound, triggerConfetti } from "../lib/audioConfetti";
 
 function CategoryColorRow({ value, onChange, label }) {
+  const [activeCatTab, setActiveCatTab] = useState("all");
+  const activeColorObj = FLOW_COLORS.find((c) => c.id === value || c.value === value) || FLOW_COLORS[0];
+  const displayedCategories =
+    activeCatTab === "all"
+      ? FLOW_COLOR_CATEGORIES
+      : FLOW_COLOR_CATEGORIES.filter((cat) => cat.id === activeCatTab);
+
   return (
     <div className="flow-cat-color-panel">
-      <span className="workspace-color-label">{label}</span>
-      <div className="flow-cat-color-row" role="radiogroup" aria-label={label}>
-        {FLOW_COLORS.map((c) => {
-          const selected = value === c.id || value === c.value;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              aria-label={c.id}
-              className={`workspace-color-swatch${selected ? " is-selected" : ""}`}
-              style={{ background: c.value }}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onChange(c.id);
-              }}
-            />
-          );
-        })}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", width: "100%", marginBottom: 6 }}>
+        <span className="workspace-color-label">{label}</span>
+        <span style={{ fontSize: "11px", color: "var(--muted)", fontWeight: 500 }}>
+          {activeColorObj?.name || "Color"} · {FLOW_COLORS.length} shades
+        </span>
+      </div>
+
+      <div className="label-category-tabs" role="tablist" aria-label="Tab color categories">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeCatTab === "all"}
+          className={`label-category-tab${activeCatTab === "all" ? " is-active" : ""}`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setActiveCatTab("all");
+          }}
+        >
+          All ({FLOW_COLORS.length})
+        </button>
+        {FLOW_COLOR_CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            role="tab"
+            aria-selected={activeCatTab === cat.id}
+            className={`label-category-tab${activeCatTab === cat.id ? " is-active" : ""}`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setActiveCatTab(cat.id);
+            }}
+          >
+            {cat.name} ({cat.colors.length})
+          </button>
+        ))}
+      </div>
+
+      <div className="label-color-scroll-area" style={{ maxHeight: 160, width: "100%" }}>
+        {displayedCategories.map((cat) => (
+          <div key={cat.id} className="label-category-section">
+            <div className="label-category-title">
+              <span>{cat.name}</span>
+              <span className="label-category-count">{cat.colors.length} shades</span>
+            </div>
+            <div className="flow-cat-color-row" role="radiogroup" aria-label={cat.name}>
+              {cat.colors.map((c) => {
+                const selected = value === c.id || value === c.value;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={`${c.name} (${cat.name})`}
+                    title={`${c.name} · ${cat.name}`}
+                    className={`workspace-color-swatch${selected ? " is-selected" : ""}`}
+                    style={{
+                      background: c.value,
+                      boxShadow: selected
+                        ? `0 0 0 2px var(--canvas, #fff), 0 0 0 3.5px ${c.ink}`
+                        : `inset 0 0 0 1px ${c.ink}33`,
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onChange(c.id);
+                    }}
+                  >
+                    {selected && (
+                      <Check size={13} style={{ color: c.ink }} strokeWidth={2.8} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -218,6 +284,7 @@ export default function FlowPage() {
   const [batchFeedback, setBatchFeedback] = useState("");
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [lastAddedDates, setLastAddedDates] = useState(null);
+  const [selectedDate, setSelectedDate] = useState(() => todayKey());
   const switchRef = useRef(null);
 
   const flow = useMemo(
@@ -337,10 +404,29 @@ export default function FlowPage() {
     );
   }
 
-  const day = todayKey();
+  const day = selectedDate || todayKey();
+  const isViewingToday = day === todayKey();
   const prog = flowProgress(flow, day);
   const steps = flow.steps || [];
   const everydayActive = isEveryday && isEverydayActive(flow, day);
+
+  const flowDayCounts = useMemo(() => {
+    if (!isEveryday || !flow) return {};
+    const map = {};
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    // Span 14 days before today and 35 days into the future
+    for (let offset = -14; offset <= 35; offset += 1) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + offset);
+      const dKey = toKey(d);
+      const activeCount = (flow.steps || []).filter((s) => isFlowStepActiveOnDay(s, dKey)).length;
+      if (activeCount > 0) {
+        map[dKey] = activeCount;
+      }
+    }
+    return map;
+  }, [flow, isEveryday]);
   const anyOrder = isEveryday && Boolean(flow.anyOrder);
   const activeCatMeta = categories.find((c) => c.id === activeCat) || null;
   const is1HrFlow = is1HrWorkFlow(flow);
@@ -695,9 +781,9 @@ export default function FlowPage() {
             <button
               type="button"
               className="flow-step-node"
-              disabled={locked || editing || scheduled || isArchived || (isEveryday && !everydayActive)}
+              disabled={locked || editing || scheduled || isArchived || (isEveryday && !everydayActive) || (isEveryday && !isViewingToday)}
               onClick={() => {
-                if (!editing && !isArchived && onToday && unlocked && (!isEveryday || everydayActive)) {
+                if (!editing && !isArchived && onToday && unlocked && (!isEveryday || everydayActive) && (isViewingToday || !isEveryday)) {
                   const willBeDone = !step.done;
                   toggleFlowStep(flow.id, step.id);
                   if (willBeDone) {
@@ -712,13 +798,17 @@ export default function FlowPage() {
               aria-label={
                 isArchived
                   ? `Archived: ${step.title}`
-                  : scheduled
-                    ? windowLabel || "Not active today"
-                    : locked
-                      ? "Locked until previous step is done"
-                      : step.done
-                        ? "Mark as not done"
-                        : "Mark as done"
+                  : isEveryday && !isViewingToday
+                    ? onToday
+                      ? `Scheduled for ${formatFriendly(day)} (Preview only)`
+                      : `Not scheduled on ${formatFriendly(day)}`
+                    : scheduled
+                      ? windowLabel || "Not active today"
+                      : locked
+                        ? "Locked until previous step is done"
+                        : step.done
+                          ? "Mark as not done"
+                          : "Mark as done"
               }
             >
               {onToday && step.done ? (
@@ -743,8 +833,10 @@ export default function FlowPage() {
                 {isArchived
                   ? "Archived"
                   : isEveryday && onToday
-                    ? `Today ${todayOrd}`
-                    : `Step ${visIndex + 1}`}
+                    ? (isViewingToday ? `Today ${todayOrd}` : `${formatFriendly(day)} · #${todayOrd}`)
+                    : isEveryday && !onToday
+                      ? "Not scheduled"
+                      : `Step ${visIndex + 1}`}
               </span>
               {isArchived && stepCategoryName && (
                 <span
@@ -788,6 +880,18 @@ export default function FlowPage() {
                 >
                   <Repeat size={10} />
                   <span>{step.gapDays === 1 ? "Alternate" : `${step.gapDays}d gap`}</span>
+                </span>
+              )}
+              {isEveryday && !isArchived && !isViewingToday && (
+                <span
+                  className={`flow-step-schedule-pill ${onToday ? "is-active-on-day" : "is-off-on-day"}`}
+                  title={
+                    onToday
+                      ? `Task will be active on ${formatFriendly(day)}`
+                      : `Task will NOT appear on ${formatFriendly(day)}`
+                  }
+                >
+                  {onToday ? `Active on ${formatFriendly(day)} ✓` : `Off day on this date`}
                 </span>
               )}
             </div>
@@ -1112,15 +1216,17 @@ export default function FlowPage() {
                 ? "Add today’s steps. Optional start/end dates per step. Progress resets at 12:00 AM."
                 : !everydayActive
                   ? `Everyday ended${flow.endDate ? ` · ${formatFriendly(flow.endDate)}` : ""}.`
-                  : prog.complete
-                    ? "All steps done for today — report card lands after midnight."
-                    : `${prog.done} of ${prog.total} today · resets at midnight${anyOrder ? " · tick any step" : ""}.`
+                  : isViewingToday
+                    ? prog.complete
+                      ? "All steps done for today — report card lands after midnight."
+                      : `${prog.done} of ${prog.total} today · resets at midnight${anyOrder ? " · tick any step" : ""}.`
+                    : `Schedule for ${formatFriendly(day)} · ${prog.total} active step${prog.total === 1 ? "" : "s"} scheduled${anyOrder ? " · tick any step" : ""}.`
               : steps.length === 0
                 ? "Add steps below. No dates — just the path."
                 : prog.complete
                   ? "All steps complete."
                   : `${prog.done} of ${prog.total} complete · next unlocks after the current step.`}
-            {isEveryday && everydayActive && (
+            {isEveryday && everydayActive && isViewingToday && (
               flow.startDate && flow.endDate
                 ? ` Active ${formatFriendly(flow.startDate)} – ${formatFriendly(flow.endDate)}${calculateDayCount(flow.startDate, flow.endDate) ? ` (${calculateDayCount(flow.startDate, flow.endDate)} days total)` : ""}.`
                 : flow.endDate
@@ -1316,6 +1422,34 @@ export default function FlowPage() {
           </button>
         </div>
       </header>
+
+      {isEveryday && (
+        <div className="flow-date-strip-section">
+          <div className="flow-date-strip-meta">
+            <span className="flow-date-strip-title">
+              {isViewingToday
+                ? "Everyday calendar (Pick a date to check tasks)"
+                : `Previewing schedule: ${formatFriendly(day)}`}
+            </span>
+            {!isViewingToday && (
+              <button
+                type="button"
+                className="button button-sm button-secondary flow-today-btn"
+                onClick={() => setSelectedDate(todayKey())}
+              >
+                Jump to today
+              </button>
+            )}
+          </div>
+          <DateStrip
+            selected={selectedDate}
+            onSelect={setSelectedDate}
+            counts={flowDayCounts}
+            range={28}
+            instantScroll
+          />
+        </div>
+      )}
 
       {isEveryday && (
         <div className="flow-cat-block">

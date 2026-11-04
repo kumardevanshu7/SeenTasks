@@ -20,21 +20,72 @@ import {
   FAIL_SCORE_CEILING,
 } from "./flowGrading.js";
 
-/** 12 distinct light theme colors for Follow Flow */
-export const FLOW_COLORS = [
-  { id: "red", value: "#fecaca", ink: "#991b1b" },
-  { id: "yellow", value: "#fff085", ink: "#854d0e" },
-  { id: "lime", value: "#bbf451", ink: "#365314" },
-  { id: "green", value: "#bbf7d0", ink: "#166534" },
-  { id: "cyan", value: "#a5f3fc", ink: "#155e75" },
-  { id: "blue", value: "#bae6fd", ink: "#075985" },
-  { id: "indigo", value: "#c7d2fe", ink: "#3730a3" },
-  { id: "purple", value: "#e9d5ff", ink: "#6b21a8" },
-  { id: "pink", value: "#fbcfe8", ink: "#9d174d" },
-  { id: "rose", value: "#fecdd3", ink: "#9f1239" },
-  { id: "orange", value: "#fed7aa", ink: "#9a3412" },
-  { id: "brown", value: "#e8d5c4", ink: "#6e3d1b" },
+/** Curated color themes for Follow Flow, grouped by mood & tone */
+export const FLOW_COLOR_CATEGORIES = [
+  {
+    id: "warm",
+    name: "Warm & Vital",
+    colors: [
+      { id: "red", value: "#fecaca", ink: "#991b1b", name: "Red" },
+      { id: "coral", value: "#ffe0d6", ink: "#b33a2b", name: "Coral" },
+      { id: "orange", value: "#fed7aa", ink: "#9a3412", name: "Orange" },
+      { id: "amber", value: "#fef3c7", ink: "#b45309", name: "Amber" },
+      { id: "yellow", value: "#fff085", ink: "#854d0e", name: "Yellow" },
+      { id: "rose", value: "#fecdd3", ink: "#9f1239", name: "Rose" },
+    ],
+  },
+  {
+    id: "green",
+    name: "Fresh & Green",
+    colors: [
+      { id: "green", value: "#bbf7d0", ink: "#166534", name: "Green" },
+      { id: "lime", value: "#bbf451", ink: "#365314", name: "Lime" },
+      { id: "mint", value: "#ccfbf1", ink: "#115e59", name: "Mint" },
+      { id: "emerald", value: "#dcfce7", ink: "#15803d", name: "Emerald" },
+      { id: "teal", value: "#d2f4ef", ink: "#0f6e65", name: "Teal" },
+      { id: "sage", value: "#d1fae5", ink: "#065f46", name: "Sage" },
+    ],
+  },
+  {
+    id: "cool",
+    name: "Cool & Calm",
+    colors: [
+      { id: "cyan", value: "#a5f3fc", ink: "#155e75", name: "Cyan" },
+      { id: "blue", value: "#bae6fd", ink: "#075985", name: "Blue" },
+      { id: "sky", value: "#e0f2fe", ink: "#0369a1", name: "Sky" },
+      { id: "ocean", value: "#7dd3fc", ink: "#0369a1", name: "Ocean" },
+      { id: "indigo", value: "#c7d2fe", ink: "#3730a3", name: "Indigo" },
+      { id: "cobalt", value: "#dbeafe", ink: "#1d4ed8", name: "Cobalt" },
+    ],
+  },
+  {
+    id: "berry",
+    name: "Berry & Violet",
+    colors: [
+      { id: "purple", value: "#e9d5ff", ink: "#6b21a8", name: "Purple" },
+      { id: "pink", value: "#fbcfe8", ink: "#9d174d", name: "Pink" },
+      { id: "lavender", value: "#ede9fe", ink: "#6d28d9", name: "Lavender" },
+      { id: "fuchsia", value: "#fae8ff", ink: "#a21caf", name: "Fuchsia" },
+      { id: "plum", value: "#f5d0fe", ink: "#86198f", name: "Plum" },
+      { id: "lilac", value: "#ddd6fe", ink: "#5b21b6", name: "Lilac" },
+    ],
+  },
+  {
+    id: "earth",
+    name: "Earth & Minimal",
+    colors: [
+      { id: "brown", value: "#e8d5c4", ink: "#6e3d1b", name: "Brown" },
+      { id: "sand", value: "#f5ebe0", ink: "#5c4033", name: "Sand" },
+      { id: "clay", value: "#fae1dd", ink: "#7f4f46", name: "Clay" },
+      { id: "slate", value: "#e2e8f0", ink: "#334155", name: "Slate" },
+      { id: "taupe", value: "#e7e5e4", ink: "#44403c", name: "Taupe" },
+    ],
+  },
 ];
+
+export const FLOW_COLORS = FLOW_COLOR_CATEGORIES.flatMap((cat) =>
+  cat.colors.map((c) => ({ ...c, category: cat.id, categoryName: cat.name }))
+);
 
 const LEGACY_COLOR_MAP = {
   mint: "green",

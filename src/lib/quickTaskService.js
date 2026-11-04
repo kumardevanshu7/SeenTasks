@@ -26,21 +26,72 @@ export const WORKSPACE_COLORS = [
   { id: "indigo", value: "#d4dcfa", ink: "#3b4887" },
 ];
 
-/** Distinct accent chips for custom labels (not workspace theme colors) */
-export const LABEL_COLORS = [
-  { id: "teal", value: "#d2f4ef", ink: "#0f6e65", name: "Teal" },
-  { id: "coral", value: "#ffe0d6", ink: "#b33a2b", name: "Coral" },
-  { id: "indigo", value: "#dde3ff", ink: "#3d4ed8", name: "Indigo" },
-  { id: "amber", value: "#ffe8c2", ink: "#9a5b00", name: "Amber" },
-  { id: "emerald", value: "#dcfce7", ink: "#15803d", name: "Emerald" },
-  { id: "rose", value: "#ffe4e6", ink: "#be123c", name: "Rose" },
-  { id: "sky", value: "#e0f2fe", ink: "#0369a1", name: "Sky" },
-  { id: "purple", value: "#f3e8ff", ink: "#7e22ce", name: "Purple" },
-  { id: "lime", value: "#ecfccb", ink: "#4d7c0f", name: "Lime" },
-  { id: "orange", value: "#ffedd5", ink: "#c2410c", name: "Orange" },
-  { id: "fuchsia", value: "#fae8ff", ink: "#a21caf", name: "Fuchsia" },
-  { id: "slate", value: "#e2e8f0", ink: "#334155", name: "Slate" },
+/** Distinct accent chips for custom labels (organized by theme categories) */
+export const LABEL_COLOR_CATEGORIES = [
+  {
+    id: "warm",
+    name: "Warm & Vital",
+    colors: [
+      { id: "coral", value: "#ffe0d6", ink: "#b33a2b", name: "Coral" },
+      { id: "crimson", value: "#fee2e2", ink: "#b91c1c", name: "Crimson" },
+      { id: "orange", value: "#ffedd5", ink: "#c2410c", name: "Orange" },
+      { id: "amber", value: "#ffe8c2", ink: "#9a5b00", name: "Amber" },
+      { id: "gold", value: "#fef3c7", ink: "#b45309", name: "Gold" },
+      { id: "rose", value: "#ffe4e6", ink: "#be123c", name: "Rose" },
+    ],
+  },
+  {
+    id: "nature",
+    name: "Fresh & Nature",
+    colors: [
+      { id: "emerald", value: "#dcfce7", ink: "#15803d", name: "Emerald" },
+      { id: "mint", value: "#ccfbf1", ink: "#115e59", name: "Mint" },
+      { id: "teal", value: "#d2f4ef", ink: "#0f6e65", name: "Teal" },
+      { id: "lime", value: "#ecfccb", ink: "#4d7c0f", name: "Lime" },
+      { id: "sage", value: "#d1fae5", ink: "#065f46", name: "Sage" },
+      { id: "forest", value: "#bbf7d0", ink: "#166534", name: "Forest" },
+    ],
+  },
+  {
+    id: "cool",
+    name: "Cool & Calm",
+    colors: [
+      { id: "sky", value: "#e0f2fe", ink: "#0369a1", name: "Sky" },
+      { id: "ocean", value: "#bae6fd", ink: "#0284c7", name: "Ocean" },
+      { id: "indigo", value: "#dde3ff", ink: "#3d4ed8", name: "Indigo" },
+      { id: "cobalt", value: "#dbeafe", ink: "#1d4ed8", name: "Cobalt" },
+      { id: "ice", value: "#cffafe", ink: "#0e7490", name: "Ice" },
+      { id: "periwinkle", value: "#e0e7ff", ink: "#4338ca", name: "Periwinkle" },
+    ],
+  },
+  {
+    id: "berry",
+    name: "Berry & Violet",
+    colors: [
+      { id: "purple", value: "#f3e8ff", ink: "#7e22ce", name: "Purple" },
+      { id: "lavender", value: "#ede9fe", ink: "#6d28d9", name: "Lavender" },
+      { id: "fuchsia", value: "#fae8ff", ink: "#a21caf", name: "Fuchsia" },
+      { id: "plum", value: "#f5d0fe", ink: "#86198f", name: "Plum" },
+      { id: "berry", value: "#fce7f3", ink: "#9d174d", name: "Berry" },
+      { id: "lilac", value: "#e9d5ff", ink: "#581c87", name: "Lilac" },
+    ],
+  },
+  {
+    id: "earth",
+    name: "Earth & Minimal",
+    colors: [
+      { id: "slate", value: "#e2e8f0", ink: "#334155", name: "Slate" },
+      { id: "sand", value: "#f5ebe0", ink: "#5c4033", name: "Sand" },
+      { id: "clay", value: "#fae1dd", ink: "#7f4f46", name: "Clay" },
+      { id: "taupe", value: "#e7e5e4", ink: "#44403c", name: "Taupe" },
+      { id: "zinc", value: "#f4f4f5", ink: "#27272a", name: "Zinc" },
+    ],
+  },
 ];
+
+export const LABEL_COLORS = LABEL_COLOR_CATEGORIES.flatMap((cat) =>
+  cat.colors.map((c) => ({ ...c, category: cat.id, categoryName: cat.name }))
+);
 
 export function workspaceColorValue(color) {
   if (!color) return WORKSPACE_COLORS[6].value;
