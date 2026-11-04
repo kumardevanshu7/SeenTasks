@@ -7,7 +7,7 @@ import { auth } from "../lib/firebase";
 import { batchShiftQuickTasksToToday, clearAllQuickTaskDocs, DEFAULT_WORKSPACE_ID, LABEL_COLORS, makeDefaultWorkspace, removeQuickLabelDoc, removeQuickTaskDoc, removeQuickWorkspaceDoc, upsertQuickLabel, upsertQuickTask, upsertQuickWorkspace, WORKSPACE_COLORS } from "../lib/quickTaskService";
 import { applyAchievementsToFlows } from "../lib/flowAchievements";
 import { clearAllFollowFlowDocs, DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, flowCategories, flowColorValue, is1HrWorkCategoryName, is1HrWorkFlow, is1HrWorkFlowName, isFlowStepActiveOnDay, nextFlowCategoryColor, pruneDuplicate1HrFlows, reorderAnyOrderInCategory, removeFollowFlowDoc, rollEverydayFlow, stepCategoryId, upsertFollowFlow } from "../lib/flowService";
-import { markAppDataCleared } from "../lib/appStateService";
+import { markAppDataCleared, BASELINE_CLEARED_AT, isCreatedAfterClear } from "../lib/appStateService";
 import { clearAllCollabDocs } from "../lib/collabService";
 import { deleteGoogleTask } from "../lib/googleTasksService";
 import { clearAllFocusSessionDocs, upsertFocusSession } from "../lib/focusSessionService";
@@ -22,11 +22,7 @@ async function runAnalyze(title, description, persona, metadata = {}) {
 }
 
 function isTaskAfterClear(task, clearedAt) {
-  const cut = Number(clearedAt) || 0;
-  if (!cut) return true;
-  const created = new Date(task?.createdAt || 0).getTime();
-  if (Number.isNaN(created)) return false;
-  return created > cut;
+  return isCreatedAfterClear(task, clearedAt);
 }
 
 async function getAuthenticatedUid() {
@@ -271,6 +267,7 @@ export const useTaskStore = create(
       quickLabels: [], // { id, name, color, createdAt }
       followFlows: [], // { id, name, color, steps[], createdAt }
       activeWorkspaceId: DEFAULT_WORKSPACE_ID,
+      dataClearedAt: BASELINE_CLEARED_AT,
       members: [], // { id, name, username, photoURL }
       persona: [], // selected trait ids from lib/persona.js
       soundEnabled: true,
@@ -525,7 +522,7 @@ export const useTaskStore = create(
         set({ focusHistory: Array.isArray(focusHistory) ? focusHistory : [] }),
 
       applyRemoteDataClear: (clearedAt) => {
-        const at = Number(clearedAt) || 0;
+        const at = Math.max(Number(clearedAt) || 0, BASELINE_CLEARED_AT);
         set({
           dataClearedAt: at,
           tasks: [],
@@ -1473,7 +1470,7 @@ export const useTaskStore = create(
       /** Wipe all task data, quick tasks, flows, mood logs, rewards, and cloud docs for a completely fresh start. */
       resetAppData: async () => {
         const uid = auth.currentUser?.uid;
-        const clearedAt = Date.now();
+        const clearedAt = Math.max(Date.now(), BASELINE_CLEARED_AT);
         const wipe = {
           tasks: [],
           quickTasks: [],
@@ -1568,10 +1565,14 @@ export const useTaskStore = create(
 
         // 2. Process board tasks
         const currentTasks = get().tasks || [];
+        const removedTaskIds = [];
         const updatedTasks = currentTasks
           .filter((t) => {
             const isPast = !t.dateKey || isBeforeToday(t.dateKey) || t.dateKey < today;
-            if (isPast && t.status !== "active") return false;
+            if (isPast && t.status !== "active") {
+              removedTaskIds.push(t.id);
+              return false;
+            }
             return true;
           })
           .map((t) => {
@@ -1641,6 +1642,14 @@ export const useTaskStore = create(
           await batchShiftQuickTasksToToday(uid, shiftedTasksForCloud, removedQuickTaskIds).catch((err) => {
             console.warn("Batch shift quick tasks error:", err);
           });
+          for (const taskId of removedTaskIds) {
+            removeUserTaskDoc(uid, taskId).catch(() => {});
+          }
+          for (const t of updatedTasks) {
+            if (t.dateKey === today) {
+              upsertUserTask(uid, t).catch(() => {});
+            }
+          }
           for (const f of updatedFlows) {
             syncFlowUpsert(f);
           }
@@ -1902,9 +1911,16 @@ export const useTaskStore = create(
           }
         }
 
+        const effectiveDataClearedAt = Math.max(
+          Number(safe.dataClearedAt) || 0,
+          current.dataClearedAt || 0,
+          BASELINE_CLEARED_AT
+        );
+
         return {
           ...current,
           ...safe,
+          dataClearedAt: effectiveDataClearedAt,
           focusTimer: restoredFocusTimer,
           // Always start with empty arrays — Firestore listeners will populate them
           tasks: [],

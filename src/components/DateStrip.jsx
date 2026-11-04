@@ -4,6 +4,7 @@ import { CheckCircle2, CheckSquare, X } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { toKey, todayKey, isBeforeToday, formatFriendly } from "../lib/date";
 import { isFlowStepActiveOnDay } from "../lib/flowService";
+import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DEFAULT_RANGE = 30;
@@ -38,7 +39,11 @@ function getQuickTaskDayImpact(t) {
 }
 
 /** Build a list of completed items for a given dateKey */
-function buildDayDoneList(quickTasks, followFlows, dateKey) {
+function buildDayDoneList(quickTasks, followFlows, dateKey, dataClearedAt = 0) {
+  const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+  const cutDateKey = toKey(new Date(effectiveCut));
+  if (cutDateKey && dateKey < cutDateKey) return [];
+
   const items = [];
 
   // Quick tasks completed on this day
@@ -138,6 +143,7 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
   const tasks = useTaskStore((s) => s.tasks) || [];
   const quickTasks = useTaskStore((s) => s.quickTasks) || [];
   const followFlows = useTaskStore((s) => s.followFlows) || [];
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const scrollRef = useRef(null);
   const selectedRef = useRef(null);
   const today = todayKey();
@@ -146,10 +152,13 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
   const dayStatsMap = useMemo(() => {
     if (stats) return stats;
     const map = {};
+    const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+    const cutDateKey = toKey(new Date(effectiveCut));
+    const isWiped = (dKey) => Boolean(cutDateKey && dKey < cutDateKey);
 
     // 1. Regular board tasks
     tasks.forEach((t) => {
-      if (t.status === "aborted" || !t.dateKey) return;
+      if (t.status === "aborted" || !t.dateKey || isWiped(t.dateKey)) return;
       const k = t.dateKey;
       if (!map[k]) map[k] = { total: 0, done: 0 };
       map[k].total += 1;
@@ -160,7 +169,7 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
     quickTasks.forEach((t) => {
       const impacts = getQuickTaskDayImpact(t);
       impacts.forEach(({ dateKey, done }) => {
-        if (!dateKey) return;
+        if (!dateKey || isWiped(dateKey)) return;
         if (!map[dateKey]) map[dateKey] = { total: 0, done: 0 };
         map[dateKey].total += 1;
         if (done) map[dateKey].done += 1;
@@ -170,7 +179,7 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
     // 3. Everyday Flows
     followFlows.forEach((f) => {
       (f.reports || []).forEach((r) => {
-        if (!r.dateKey) return;
+        if (!r.dateKey || isWiped(r.dateKey)) return;
         const k = r.dateKey;
         if (!map[k]) map[k] = { total: 0, done: 0 };
         map[k].total += (r.total || 0);
@@ -178,7 +187,7 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
       });
 
       const activeTodaySteps = (f.steps || []).filter((s) => isFlowStepActiveOnDay(s, today));
-      if (activeTodaySteps.length > 0) {
+      if (activeTodaySteps.length > 0 && !isWiped(today)) {
         if (!map[today]) map[today] = { total: 0, done: 0 };
         map[today].total += activeTodaySteps.length;
         map[today].done += activeTodaySteps.filter((s) => s.done).length;
@@ -186,7 +195,7 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
     });
 
     return map;
-  }, [tasks, quickTasks, followFlows, stats, today]);
+  }, [tasks, quickTasks, followFlows, stats, today, dataClearedAt]);
 
   const days = useMemo(() => {
     const base = new Date();
@@ -212,8 +221,8 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
   // Memoize completed items for currently open detail key
   const detailItems = useMemo(() => {
     if (!detailKey) return [];
-    return buildDayDoneList(quickTasks, followFlows, detailKey);
-  }, [detailKey, quickTasks, followFlows]);
+    return buildDayDoneList(quickTasks, followFlows, detailKey, dataClearedAt);
+  }, [detailKey, quickTasks, followFlows, dataClearedAt]);
 
   function handlePillClick(key) {
     onSelect(key);
@@ -233,10 +242,13 @@ export default function DateStrip({ selected, onSelect, counts, stats, range = D
           const key = toKey(date);
           const isSelected = key === selected;
           const isToday = key === today;
-          const st = dayStatsMap[key];
+          const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+          const cutDateKey = toKey(new Date(effectiveCut));
+          const isWiped = Boolean(cutDateKey && key < cutDateKey);
+          const st = isWiped ? null : dayStatsMap[key];
           const hasData = st && st.total > 0;
           const pct = hasData ? Math.round((st.done / st.total) * 100) : null;
-          const count = counts?.[key];
+          const count = isWiped ? undefined : counts?.[key];
 
           return (
             <button

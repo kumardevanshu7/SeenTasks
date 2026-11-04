@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { labelColorInk, DEFAULT_WORKSPACE_ID, workspaceColorInk } from "../lib/quickTaskService";
+import { isCreatedAfterClear } from "../lib/appStateService";
 import {
   daysBetween,
   formatClock,
@@ -146,6 +147,7 @@ export default function WorkspaceLogs({
 }) {
   const quickTasks = useTaskStore((s) => s.quickTasks) || [];
   const quickLabels = useTaskStore((s) => s.quickLabels) || [];
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedLabelId, setSelectedLabelId] = useState(() => initialLabelId || "__all__");
@@ -164,9 +166,9 @@ export default function WorkspaceLogs({
   // All tasks strictly scoped to this workspace (ignoring flow mirrors)
   const allWorkspaceTasks = useMemo(() => {
     return (quickTasks || []).filter(
-      (t) => !t.flowRef && (t.workspaceId || DEFAULT_WORKSPACE_ID) === workspaceId
+      (t) => !t.flowRef && (t.workspaceId || DEFAULT_WORKSPACE_ID) === workspaceId && isCreatedAfterClear(t, dataClearedAt)
     );
-  }, [quickTasks, workspaceId]);
+  }, [quickTasks, workspaceId, dataClearedAt]);
 
   // All completed tasks in this workspace
   const completedTasks = useMemo(() => {

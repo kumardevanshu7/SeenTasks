@@ -1,20 +1,23 @@
 import { useEffect } from "react";
 import { useAuth } from "./useAuth";
 import { useTaskStore } from "../store/useTaskStore";
-import { isCreatedAfterClear, loadAppState } from "../lib/appStateService";
+import { BASELINE_CLEARED_AT, isCreatedAfterClear, loadAppState } from "../lib/appStateService";
+import { toKey } from "../lib/date";
 import {
   ensureDefaultWorkspace,
   listenQuickLabels,
   listenQuickTasks,
   listenQuickWorkspaces,
   migrateLocalQuickTasks,
+  removeQuickTaskDoc,
 } from "../lib/quickTaskService";
 import {
   listenFollowFlows,
   pruneDuplicate1HrFlows,
   removeFollowFlowDoc,
+  upsertFollowFlow,
 } from "../lib/flowService";
-import { listenUserTasks, migrateLocalUserTasks } from "../lib/taskService";
+import { listenUserTasks, migrateLocalUserTasks, removeUserTaskDoc } from "../lib/taskService";
 import { listenDailyMoods, migrateLocalDailyMoods } from "../lib/moodService";
 import { listenFocusSessions } from "../lib/focusSessionService";
 
@@ -79,7 +82,7 @@ export function useQuickTasksSync() {
       try {
         const remote = await loadAppState(uid);
         if (!active) return;
-        clearedAt = remote.dataClearedAt || 0;
+        clearedAt = Math.max(remote.dataClearedAt || 0, BASELINE_CLEARED_AT);
         const localCleared = useTaskStore.getState().dataClearedAt || 0;
 
         if (clearedAt > localCleared) {
@@ -140,14 +143,32 @@ export function useQuickTasksSync() {
         uid,
         (items) => {
           if (!active) return;
-          const cut = Math.max(useTaskStore.getState().dataClearedAt || 0, clearedAt || 0);
-          const cloud = (items || []).filter((f) => {
-            if (!cut) return true;
-            if (isCreatedAfterClear(f, cut)) return true;
-            const updated = new Date(f.updatedAt || f.createdAt || 0).getTime();
-            if (!Number.isNaN(updated) && updated > cut) return true;
-            if (Array.isArray(f.steps) && f.steps.length > 0) return true;
-            return false;
+          const cut = Math.max(useTaskStore.getState().dataClearedAt || 0, clearedAt || 0, BASELINE_CLEARED_AT);
+          const cutDateKey = toKey(new Date(cut));
+
+          // 1. Filter out flows created before cut
+          const cloud = (items || [])
+            .filter((f) => {
+              if (!cut) return true;
+              return isCreatedAfterClear(f, cut);
+            })
+            .map((f) => {
+              // 2. Sanitize reports: strip any reports from before the wipe out cut date!
+              if (cutDateKey && Array.isArray(f.reports)) {
+                const cleanReports = f.reports.filter((r) => r.dateKey && r.dateKey >= cutDateKey);
+                if (cleanReports.length !== f.reports.length) {
+                  upsertFollowFlow(uid, { ...f, reports: cleanReports }).catch(() => {});
+                }
+                return { ...f, reports: cleanReports };
+              }
+              return f;
+            });
+
+          // Delete obsolete pre-cut flows from Firestore
+          (items || []).forEach((f) => {
+            if (!isCreatedAfterClear(f, cut)) {
+              removeFollowFlowDoc(uid, f.id).catch(() => {});
+            }
           });
 
           // Firestore is source of truth; avoid resurrecting deleted flows/steps
@@ -165,8 +186,15 @@ export function useQuickTasksSync() {
         uid,
         (items) => {
           if (!active) return;
-          const cut = Math.max(useTaskStore.getState().dataClearedAt || 0, clearedAt || 0);
+          const cut = Math.max(useTaskStore.getState().dataClearedAt || 0, clearedAt || 0, BASELINE_CLEARED_AT);
           const cloud = (items || []).filter((t) => isCreatedAfterClear(t, cut));
+
+          // Delete obsolete pre-cut tasks from Firestore
+          (items || []).forEach((t) => {
+            if (!isCreatedAfterClear(t, cut)) {
+              removeQuickTaskDoc(uid, t.id).catch(() => {});
+            }
+          });
 
           // Firestore is source of truth; sort stably by descending creation date
           const sorted = [...cloud].sort((a, b) => {
@@ -184,11 +212,18 @@ export function useQuickTasksSync() {
         uid,
         (items) => {
           if (!active) return;
-          const cut = Math.max(useTaskStore.getState().dataClearedAt || 0, clearedAt || 0);
-          // Filter out tasks that predate a data clear
+          const cut = Math.max(useTaskStore.getState().dataClearedAt || 0, clearedAt || 0, BASELINE_CLEARED_AT);
           const cloud = cut
             ? items.filter((t) => isCreatedAfterClear(t, cut))
             : items;
+
+          // Delete obsolete pre-cut board tasks from Firestore
+          (items || []).forEach((t) => {
+            if (!isCreatedAfterClear(t, cut)) {
+              removeUserTaskDoc(uid, t.id).catch(() => {});
+            }
+          });
+
           setTasks(cloud);
         },
         (error) => console.warn("Board tasks listener error:", error)

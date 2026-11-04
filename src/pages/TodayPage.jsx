@@ -5,18 +5,24 @@ import TaskBoard from "../components/TaskBoard";
 import AddTaskModal from "../components/AddTaskModal";
 import RecallButton from "../components/RecallButton";
 import DateStrip from "../components/DateStrip";
-import { formatFriendly, todayKey } from "../lib/date";
+import { formatFriendly, todayKey, toKey } from "../lib/date";
+import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 import { useTaskStore } from "../store/useTaskStore";
 
 export default function TodayPage() {
   const [open, setOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(todayKey());
   const tasks = useTaskStore((s) => s.tasks);
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const isToday = selectedDate === todayKey();
 
+  const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+  const cutDateKey = toKey(new Date(effectiveCut));
+  const isWiped = Boolean(cutDateKey && selectedDate < cutDateKey);
+
   const dayTasks = useMemo(
-    () => tasks.filter((task) => task.dateKey === selectedDate && task.status !== "aborted"),
-    [tasks, selectedDate]
+    () => (isWiped ? [] : tasks.filter((task) => task.dateKey === selectedDate && task.status !== "aborted")),
+    [tasks, selectedDate, isWiped]
   );
   const completed = dayTasks.filter((task) => task.status === "completed").length;
   const active = dayTasks.length - completed;

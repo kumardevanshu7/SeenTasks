@@ -3,6 +3,7 @@ import { AnimatePresence } from "framer-motion";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { toKey, todayKey, formatFriendly } from "../lib/date";
+import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 import TaskCard from "../components/TaskCard";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -10,21 +11,26 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 
 export default function CalendarPage() {
   const tasks = useTaskStore((s) => s.tasks);
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const now = new Date();
   const [view, setView] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const [selected, setSelected] = useState(todayKey());
+
+  const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+  const cutDateKey = toKey(new Date(effectiveCut));
+  const isWiped = (dKey) => Boolean(cutDateKey && dKey < cutDateKey);
 
   // Map of dateKey -> counts for quick lookup.
   const byDate = useMemo(() => {
     const map = {};
     tasks.forEach((task) => {
-      if (task.status === "aborted") return;
+      if (task.status === "aborted" || !task.dateKey || isWiped(task.dateKey)) return;
       map[task.dateKey] = map[task.dateKey] || { total: 0, done: 0 };
       map[task.dateKey].total += 1;
       if (task.status === "completed") map[task.dateKey].done += 1;
     });
     return map;
-  }, [tasks]);
+  }, [tasks, dataClearedAt]);
 
   const cells = useMemo(() => {
     const first = new Date(view.year, view.month, 1);
@@ -36,7 +42,7 @@ export default function CalendarPage() {
     return list;
   }, [view]);
 
-  const selectedTasks = tasks.filter((t) => t.dateKey === selected && t.status !== "aborted");
+  const selectedTasks = isWiped(selected) ? [] : tasks.filter((t) => t.dateKey === selected && t.status !== "aborted");
 
   function shift(delta) {
     setView((v) => {

@@ -10,6 +10,7 @@ import { flowColorInk, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlock
 import { addDaysToKey, formatDateTime, formatDuration, formatDelayDays, formatFriendly, formatMonthDay, delayedCompletionMessage, isBeforeToday, taskDelayDays, todayKey, toKey } from "../lib/date";
 import { playTickSound, triggerConfetti } from "../lib/audioConfetti";
 import { isMoodWindowOpen } from "../lib/moodService";
+import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 
 function getUpcomingWeekend(baseKey) {
   const d = new Date(baseKey);
@@ -773,6 +774,7 @@ export default function QuickTasks({ dateKey, workspaceId = DEFAULT_WORKSPACE_ID
   const quickLabels = useTaskStore((s) => s.quickLabels);
   const quickWorkspaces = useTaskStore((s) => s.quickWorkspaces);
   const followFlows = useTaskStore((s) => s.followFlows);
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const rollEverydayFlows = useTaskStore((s) => s.rollEverydayFlows);
   const addQuickTask = useTaskStore((s) => s.addQuickTask);
   const addQuickLabel = useTaskStore((s) => s.addQuickLabel);
@@ -887,39 +889,43 @@ export default function QuickTasks({ dateKey, workspaceId = DEFAULT_WORKSPACE_ID
   const dayHasEnded = isBeforeToday(activeDate);
   const dayOpts = { activeDate, dayHasEnded, viewingToday };
 
+  const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+  const cutDateKey = toKey(new Date(effectiveCut));
+  const isWiped = Boolean(cutDateKey && activeDate < cutDateKey);
+
   const dayOpen = useMemo(
-    () => filterDayOpen(scoped, dayOpts),
-    [scoped, activeDate, dayHasEnded, viewingToday]
+    () => (isWiped ? [] : filterDayOpen(scoped, dayOpts)),
+    [scoped, dayOpts, isWiped]
   );
 
   const dayDone = useMemo(
-    () => filterDayDone(scoped, activeDate),
-    [scoped, activeDate]
+    () => (isWiped ? [] : filterDayDone(scoped, activeDate)),
+    [scoped, activeDate, isWiped]
   );
 
   const notCompleted = useMemo(
-    () => filterNotCompleted(scoped, dayOpts),
-    [scoped, viewingToday, dayHasEnded, activeDate]
+    () => (isWiped ? [] : filterNotCompleted(scoped, dayOpts)),
+    [scoped, dayOpts, isWiped]
   );
 
   const mirrorOpen = useMemo(
-    () => filterDayOpen(foreign, dayOpts),
-    [foreign, activeDate, dayHasEnded, viewingToday]
+    () => (isWiped ? [] : filterDayOpen(foreign, dayOpts)),
+    [foreign, dayOpts, isWiped]
   );
 
   const mirrorDone = useMemo(
-    () => filterDayDone(foreign, activeDate),
-    [foreign, activeDate]
+    () => (isWiped ? [] : filterDayDone(foreign, activeDate)),
+    [foreign, activeDate, isWiped]
   );
 
   const mirrorMissed = useMemo(
-    () => filterNotCompleted(foreign, dayOpts),
-    [foreign, viewingToday, dayHasEnded, activeDate]
+    () => (isWiped ? [] : filterNotCompleted(foreign, dayOpts)),
+    [foreign, dayOpts, isWiped]
   );
 
   const rawFlowMirrors = useMemo(
-    () => (showFlowMirrors ? buildEverydayMirrors(followFlows, activeDate, dayNow, quickTasks) : []),
-    [showFlowMirrors, followFlows, activeDate, dayNow, quickTasks]
+    () => (showFlowMirrors && !isWiped ? buildEverydayMirrors(followFlows, activeDate, dayNow, quickTasks) : []),
+    [showFlowMirrors, followFlows, activeDate, dayNow, quickTasks, isWiped]
   );
 
   const filteredDayOpen = useMemo(

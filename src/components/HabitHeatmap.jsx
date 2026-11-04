@@ -3,9 +3,12 @@ import { format, subDays, eachDayOfInterval, startOfWeek, endOfWeek, parseISO } 
 import { Calendar, Flame, Sparkles, Trophy, Zap } from "lucide-react";
 import { todayKey, toKey, formatFriendly } from "../lib/date";
 import { MOOD_EXPRESSIONS } from "../lib/moodService";
+import { BASELINE_CLEARED_AT } from "../lib/appStateService";
+import { useTaskStore } from "../store/useTaskStore";
 
 export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyMoods = {} }) {
   const [hoveredDay, setHoveredDay] = useState(null);
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -21,12 +24,16 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
     const endDate = endOfWeek(today, { weekStartsOn: 1 });
     const allDays = eachDayOfInterval({ start: startDate, end: endDate });
 
+    const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+    const cutDateKey = toKey(new Date(effectiveCut));
+    const isWiped = (dKey) => Boolean(cutDateKey && dKey < cutDateKey);
+
     // Map tasks completed per dayKey
     const tasksPerDay = {};
     (quickTasks || []).forEach((t) => {
       if (t.done) {
         const dKey = t.completedAt ? toKey(t.completedAt) : t.dateKey;
-        if (dKey) {
+        if (dKey && !isWiped(dKey)) {
           tasksPerDay[dKey] = (tasksPerDay[dKey] || 0) + 1;
         }
       }
@@ -36,7 +43,7 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
     const flowReportsPerDay = {};
     (followFlows || []).forEach((f) => {
       (f.reports || []).forEach((r) => {
-        if (r.dateKey && (r.done > 0 || r.score > 0)) {
+        if (r.dateKey && !isWiped(r.dateKey) && (r.done > 0 || r.score > 0)) {
           const prev = flowReportsPerDay[r.dateKey];
           if (prev) {
             flowReportsPerDay[r.dateKey] = {
@@ -73,7 +80,7 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
       const isFuture = dateStr > todayStr;
       const taskCount = tasksPerDay[dateStr] || 0;
       const flowReport = flowReportsPerDay[dateStr] || null;
-      const moodEntry = dailyMoods[dateStr] || null;
+      const moodEntry = (!isWiped(dateStr) && dailyMoods[dateStr]) || null;
       const moodObj = moodEntry?.moodId
         ? MOOD_EXPRESSIONS.find((m) => m.id === moodEntry.moodId)
         : null;
@@ -170,7 +177,7 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
         longestStreak,
       },
     };
-  }, [quickTasks, followFlows, dailyMoods]);
+  }, [quickTasks, followFlows, dailyMoods, dataClearedAt]);
 
   return (
     <div className="habit-heatmap-card">

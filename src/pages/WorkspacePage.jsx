@@ -8,6 +8,7 @@ import OnePasswordGate from "../components/OnePasswordGate";
 import { todayKey, toKey } from "../lib/date";
 import { useTaskStore } from "../store/useTaskStore";
 import { DEFAULT_WORKSPACE_ID, workspaceColorInk } from "../lib/quickTaskService";
+import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 
 export default function WorkspacePage() {
   const { workspaceId } = useParams();
@@ -22,6 +23,7 @@ export default function WorkspacePage() {
   const switchRef = useRef(null);
   const workspaces = useTaskStore((s) => s.quickWorkspaces);
   const quickTasks = useTaskStore((s) => s.quickTasks);
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const deleteQuickWorkspace = useTaskStore((s) => s.deleteQuickWorkspace);
 
   useEffect(() => {
@@ -79,18 +81,24 @@ export default function WorkspacePage() {
   }
 
   const counts = useMemo(() => {
+    const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+    const cutDateKey = toKey(new Date(effectiveCut));
+    const isWiped = (dKey) => Boolean(cutDateKey && dKey < cutDateKey);
+
     const map = {};
     scopedTasks.forEach((task) => {
-      if (task.dateKey) map[task.dateKey] = (map[task.dateKey] || 0) + 1;
+      if (task.dateKey && !isWiped(task.dateKey)) {
+        map[task.dateKey] = (map[task.dateKey] || 0) + 1;
+      }
       if (task.done && task.completedAt) {
         const doneKey = toKey(task.completedAt);
-        if (doneKey && doneKey !== task.dateKey) {
+        if (doneKey && doneKey !== task.dateKey && !isWiped(doneKey)) {
           map[doneKey] = (map[doneKey] || 0) + 1;
         }
       }
     });
     return map;
-  }, [scopedTasks]);
+  }, [scopedTasks, dataClearedAt]);
 
   useEffect(() => {
     if (!switchOpen) return undefined;

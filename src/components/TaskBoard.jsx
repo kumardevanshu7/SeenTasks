@@ -2,7 +2,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Plus, Sparkles } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { CATEGORIES, CATEGORY_META } from "../lib/aiAnalyzer";
-import { todayKey } from "../lib/date";
+import { todayKey, toKey } from "../lib/date";
+import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 import TaskCard from "./TaskCard";
 
 const ORDER = [CATEGORIES.DANGER, CATEGORIES.FIRST, CATEGORIES.SECOND, CATEGORIES.ENDOFDAY, CATEGORIES.TOMORROW];
@@ -10,12 +11,19 @@ const ORDER = [CATEGORIES.DANGER, CATEGORIES.FIRST, CATEGORIES.SECOND, CATEGORIE
 export default function TaskBoard({ dateKey }) {
   const tasks = useTaskStore((s) => s.tasks);
   const assignedToMe = useTaskStore((s) => s.assignedToMe);
+  const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const activeDate = dateKey || todayKey();
 
-  const incoming = assignedToMe
-    .filter((t) => t.dateKey === activeDate && t.status !== "aborted")
-    .map((t) => ({ ...t, origin: "assigned", iteration: 0, isBinTask: false }));
-  const mine = tasks.filter((task) => task.dateKey === activeDate && task.status !== "aborted");
+  const effectiveCut = Math.max(dataClearedAt || 0, BASELINE_CLEARED_AT);
+  const cutDateKey = toKey(new Date(effectiveCut));
+  const isWiped = Boolean(cutDateKey && activeDate < cutDateKey);
+
+  const incoming = isWiped
+    ? []
+    : assignedToMe
+        .filter((t) => t.dateKey === activeDate && t.status !== "aborted")
+        .map((t) => ({ ...t, origin: "assigned", iteration: 0, isBinTask: false }));
+  const mine = isWiped ? [] : tasks.filter((task) => task.dateKey === activeDate && task.status !== "aborted");
   const dayTasks = [...incoming, ...mine];
 
   const grouped = ORDER.map((category) => ({
