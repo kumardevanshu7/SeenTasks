@@ -24,7 +24,6 @@ import { evaluateUnlockedIds } from "../lib/flowAchievements";
 import { todayKey } from "../lib/date";
 import HabitHeatmap from "../components/HabitHeatmap";
 import FocusHeatmap from "../components/FocusHeatmap";
-import MoodIcon from "../components/MoodIcon";
 
 const SPRINTS_PER_PAGE = 12;
 
@@ -37,7 +36,6 @@ export default function AnalyticsPage() {
   const quickTasks = useTaskStore((s) => s.quickTasks) || [];
   const followFlows = useTaskStore((s) => s.followFlows) || [];
   const workspaces = useTaskStore((s) => s.workspaces) || [];
-  const dailyMoods = useTaskStore((s) => s.dailyMoods) || {};
   const streakShields = useTaskStore((s) => s.streakShields) || null;
   const focusHistory = useTaskStore((s) => s.focusHistory) || [];
 
@@ -58,14 +56,13 @@ export default function AnalyticsPage() {
         quickTasks,
         followFlows,
         workspaces,
-        dailyMoods,
         focusHistory,
         streakShields,
         unlockedAchievementCount,
       },
       rangeId
     );
-  }, [quickTasks, followFlows, workspaces, dailyMoods, focusHistory, streakShields, unlockedAchievementCount, rangeId]);
+  }, [quickTasks, followFlows, workspaces, focusHistory, streakShields, unlockedAchievementCount, rangeId]);
 
   const {
     overview,
@@ -75,7 +72,6 @@ export default function AnalyticsPage() {
     totalHourlyCompletions,
     peakHourWindow,
     categoryBreakdown,
-    moodEntries,
     smartInsights,
   } = analytics;
 
@@ -180,7 +176,6 @@ export default function AnalyticsPage() {
       <HabitHeatmap
         quickTasks={quickTasks}
         followFlows={followFlows}
-        dailyMoods={dailyMoods}
       />
 
       {/* Dedicated Section: 1-Hour Work Sprints & Focus GitHub Heatmap */}
@@ -443,77 +438,43 @@ export default function AnalyticsPage() {
         </div>
       </section>
 
-      {/* Grid: Category Mastery & Mood Spectrum */}
-      <div className="analytics-two-col">
-        {/* Category & Workspace Mastery */}
-        <section className="analytics-card">
-          <div className="analytics-card-header">
-            <div>
-              <h2>Domain & Category Mastery</h2>
-              <p>Completion rates across workspaces and Everyday Flow categories</p>
-            </div>
+      {/* Category & Workspace Mastery */}
+      <section className="analytics-card" style={{ marginBottom: "24px" }}>
+        <div className="analytics-card-header">
+          <div>
+            <h2>Domain & Category Mastery</h2>
+            <p>Completion rates across workspaces and Everyday Flow categories</p>
           </div>
+        </div>
 
-          {categoryBreakdown.length === 0 ? (
-            <p className="analytics-empty-note">
-              No categories or workspace tasks found in this period.
-            </p>
-          ) : (
-            <div className="analytics-category-list">
-              {categoryBreakdown.map((cat) => (
-                <div key={cat.id} className="analytics-cat-row">
-                  <div className="analytics-cat-info">
-                    <div className="analytics-cat-name">
-                      <span className="analytics-cat-dot" style={{ background: cat.color }} />
-                      <strong>{cat.name}</strong>
-                    </div>
-                    <span className="analytics-cat-stat">
-                      {cat.done} / {cat.total} ({cat.pct}%)
-                    </span>
+        {categoryBreakdown.length === 0 ? (
+          <p className="analytics-empty-note">
+            No categories or workspace tasks found in this period.
+          </p>
+        ) : (
+          <div className="analytics-category-list">
+            {categoryBreakdown.map((cat) => (
+              <div key={cat.id} className="analytics-cat-row">
+                <div className="analytics-cat-info">
+                  <div className="analytics-cat-name">
+                    <span className="analytics-cat-dot" style={{ background: cat.color }} />
+                    <strong>{cat.name}</strong>
                   </div>
-                  <div className="analytics-cat-meter">
-                    <div
-                      className="analytics-cat-bar"
-                      style={{ width: `${cat.pct}%`, background: cat.color }}
-                    />
-                  </div>
+                  <span className="analytics-cat-stat">
+                    {cat.done} / {cat.total} ({cat.pct}%)
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Nightly Mood & Mindset Reflection Spectrum */}
-        <section className="analytics-card">
-          <div className="analytics-card-header">
-            <div>
-              <h2>Nightly Mood Spectrum</h2>
-              <p>7:00 PM mood logs and mindsets recorded across this timeframe</p>
-            </div>
+                <div className="analytics-cat-meter">
+                  <div
+                    className="analytics-cat-bar"
+                    style={{ width: `${cat.pct}%`, background: cat.color }}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
-
-          {moodEntries.length === 0 ? (
-            <div className="analytics-empty-mood">
-              <p>No nightly reflections logged yet in this timeframe.</p>
-              <small>Log your mood daily between 7:00 PM and 11:59 PM to unlock mindset correlation analytics.</small>
-            </div>
-          ) : (
-            <div className="analytics-mood-grid">
-              {moodEntries.slice(0, 6).map((m) => (
-                <div key={m.dateKey} className="analytics-mood-card">
-                  <div className="analytics-mood-top">
-                    <MoodIcon moodId={m.moodId} size={20} motionEnabled={false} />
-                    <span className="analytics-mood-date">{m.shortDate}</span>
-                  </div>
-                  <strong className="analytics-mood-title">{m.title}</strong>
-                  <span className="analytics-mood-tag">{m.tag}</span>
-                  {m.note && <p className="analytics-mood-note">“{m.note}”</p>}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+        )}
+      </section>
 
       {/* Smart Automated Insights */}
       {smartInsights.length > 0 && (
@@ -528,7 +489,6 @@ export default function AnalyticsPage() {
                 <span className={`insight-icon insight-icon-${ins.type}`}>
                   {ins.type === "peak-day" && <Flame size={20} />}
                   {ins.type === "peak-hour" && <Zap size={20} />}
-                  {ins.type === "mood" && <MoodIcon moodId={ins.moodId || "zen-flow"} size={20} motionEnabled={false} />}
                   {ins.type === "category" && <Target size={20} />}
                 </span>
                 <div className="insight-body">

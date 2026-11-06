@@ -671,7 +671,7 @@ export default function SettingsPage() {
                 </div>
               </div>
               <p className="reset-option-desc">
-                Completely wipes all data from the database and device (Quick tasks, Everyday flows, Workspaces, Labels, Board tasks, Mood logs, and Rewards) for a pristine canvas.
+                Completely wipes all data from the database and device (Quick tasks, Everyday flows, Workspaces, Labels, Board tasks, and Rewards) for a pristine canvas.
               </p>
               <div className="reset-option-action">
                 <button

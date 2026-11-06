@@ -1,6 +1,5 @@
 import { todayKey, toKey, addDaysToKey, daysBetween } from "./date";
 import { flowProgress, isEverydayActive, stepCategoryId, flowCategories } from "./flowService";
-import { EXPRESSIONS_MAP } from "./moodService";
 
 export const ANALYTICS_RANGES = [
   { id: "7d", label: "7 Days", days: 7 },
@@ -28,13 +27,12 @@ function formatHourLabel(h) {
 }
 
 /**
- * Aggregates complete analytics across quick tasks, Everyday flows, mood logs, and focus sessions.
+ * Aggregates complete analytics across quick tasks, Everyday flows, and focus sessions.
  */
 export function computeAnalytics({
   quickTasks = [],
   followFlows = [],
   workspaces = [],
-  dailyMoods = {},
   focusHistory = [],
   streakShields = null,
   unlockedAchievementCount = 0,
@@ -263,37 +261,7 @@ export function computeAnalytics({
     .sort((a, b) => b.total - a.total)
     .slice(0, 8);
 
-  // 5. Mood Energy Analytics
-  const moodEntries = [];
-  dateKeys.forEach((k) => {
-    const entry = dailyMoods[k];
-    if (entry && entry.moodId) {
-      const meta = EXPRESSIONS_MAP[entry.moodId] || null;
-      moodEntries.push({
-        dateKey: k,
-        shortDate: getShortDate(k),
-        moodId: entry.moodId,
-        title: entry.title || meta?.title || entry.moodId,
-        emoji: entry.emoji || meta?.emoji || "✨",
-        tag: entry.tag || meta?.tag || "Focus",
-        note: entry.note || "",
-        recordedAt: entry.recordedAt,
-      });
-    }
-  });
-
-  const moodCounts = {};
-  const moodIdCounts = {};
-  moodEntries.forEach((m) => {
-    moodCounts[m.title] = (moodCounts[m.title] || 0) + 1;
-    if (m.moodId) {
-      moodIdCounts[m.moodId] = (moodIdCounts[m.moodId] || 0) + 1;
-    }
-  });
-  const topMood = Object.entries(moodCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-  const topMoodId = Object.entries(moodIdCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-
-  // 6. Focus Sessions Analytics
+  // 5. Focus Sessions Analytics
   let totalFocusMins = 0;
   let totalFocusSessions = 0;
   let totalExtendedMins = 0;
@@ -354,15 +322,6 @@ export function computeAnalytics({
     });
   }
 
-  if (topMood) {
-    smartInsights.push({
-      type: "mood",
-      moodId: topMoodId,
-      title: `Dominant Mindset: “${topMood}”`,
-      description: `Your most frequent nightly reflection is ${topMood}. Consistent mindset tracking sharpens daily clarity.`,
-    });
-  }
-
   if (categoryBreakdown.length > 0) {
     const topCat = categoryBreakdown[0];
     smartInsights.push({
@@ -398,8 +357,6 @@ export function computeAnalytics({
     totalHourlyCompletions,
     peakHourWindow,
     categoryBreakdown,
-    moodEntries,
-    topMood,
     smartInsights,
   };
 }

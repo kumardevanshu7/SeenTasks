@@ -14,7 +14,6 @@ import {
   Keyboard,
   ListTree,
   Lock,
-  Moon,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -32,7 +31,6 @@ export default function GuidePage({ inApp = false }) {
     { id: "quicktasks", label: "Quick Tasks & Subtasks", icon: <CheckSquare size={16} /> },
     { id: "flows", label: "Follow Flows & Routines", icon: <GitBranch size={16} /> },
     { id: "reports", label: "Report Cards & GPA", icon: <TrendingUp size={16} /> },
-    { id: "mood", label: "Nightly Mood Reflection", icon: <Moon size={16} /> },
     { id: "timer", label: "Focus Timer & Audio", icon: <Timer size={16} /> },
     { id: "shortcuts", label: "Command Palette (Ctrl+K)", icon: <Keyboard size={16} /> },
     { id: "security", label: "One Password Security", icon: <Lock size={16} /> },
@@ -206,26 +204,12 @@ export default function GuidePage({ inApp = false }) {
             </div>
           </section>
 
-          {/* Section 5: Nightly Mood Reflection */}
-          <section id="mood" className="guide-section">
-            <div className="guide-section-badge">
-              <Moon size={14} /> Emotional Wellbeing
-            </div>
-            <h2>5. The 7:00 PM Reflection Window</h2>
-            <p>
-              At 7:00 PM each night, the <strong>Nightly Mood tracker</strong> goes live. Take 60 seconds to pick your mood expression (e.g. ⚡ <em>Energized</em>, 🌿 <em>Calm & Content</em>, 🌊 <em>Flow State</em>, 🛋️ <em>Restful</em>) and write a one-line highlight of the day.
-            </p>
-            <p>
-              Over months, the Analytics page correlates your moods with your most productive hours so you learn when you perform at your best.
-            </p>
-          </section>
-
-          {/* Section 6: Focus Timer */}
+          {/* Section 5: Focus Timer */}
           <section id="timer" className="guide-section">
             <div className="guide-section-badge">
               <Timer size={14} /> Deep Work
             </div>
-            <h2>6. The 25-Minute Focus Timer</h2>
+            <h2>5. The 25-Minute Focus Timer</h2>
             <p>
               Built on the proven Pomodoro cadence: 25 minutes of uninterrupted single-task focus followed by a 5-minute restorative break.
             </p>
@@ -235,12 +219,12 @@ export default function GuidePage({ inApp = false }) {
             </ul>
           </section>
 
-          {/* Section 7: Command Palette */}
+          {/* Section 6: Command Palette */}
           <section id="shortcuts" className="guide-section">
             <div className="guide-section-badge">
               <Keyboard size={14} /> Power Users
             </div>
-            <h2>7. Command Palette (`Ctrl + K` / `Cmd + K`)</h2>
+            <h2>6. Command Palette (`Ctrl + K` / `Cmd + K`)</h2>
             <p>
               Power users can navigate the entire SeenTasks app without touching the mouse:
             </p>
@@ -285,12 +269,12 @@ export default function GuidePage({ inApp = false }) {
             </table>
           </section>
 
-          {/* Section 8: One Password Security */}
+          {/* Section 7: One Password Security */}
           <section id="security" className="guide-section">
             <div className="guide-section-badge">
               <Lock size={14} /> Security
             </div>
-            <h2>8. Zero Plain-Text Security with One Password</h2>
+            <h2>7. Zero Plain-Text Security with One Password</h2>
             <p>
               To protect you from accidental bulk deletions or device tampering, SeenTasks uses the <strong>One Password Security Question</strong>.
             </p>

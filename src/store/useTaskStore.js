@@ -6,13 +6,12 @@ import { todayKey, isBeforeToday } from "../lib/date";
 import { auth } from "../lib/firebase";
 import { batchShiftQuickTasksToToday, clearAllQuickTaskDocs, DEFAULT_WORKSPACE_ID, LABEL_COLORS, makeDefaultWorkspace, removeQuickLabelDoc, removeQuickTaskDoc, removeQuickWorkspaceDoc, upsertQuickLabel, upsertQuickTask, upsertQuickWorkspace, WORKSPACE_COLORS } from "../lib/quickTaskService";
 import { applyAchievementsToFlows } from "../lib/flowAchievements";
-import { clearAllFollowFlowDocs, DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, flowCategories, flowColorValue, is1HrWorkCategoryName, is1HrWorkFlow, is1HrWorkFlowName, isFlowStepActiveOnDay, nextFlowCategoryColor, pruneDuplicate1HrFlows, reorderAnyOrderInCategory, removeFollowFlowDoc, rollEverydayFlow, stepCategoryId, upsertFollowFlow } from "../lib/flowService";
+import { clearAllFollowFlowDocs, DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, flowCategories, flowColorValue, is1HrWorkCategoryName, is1HrWorkFlow, is1HrWorkFlowName, isFlowStepActiveOnDay, nextFlowCategoryColor, normalizeDaysOfWeek, pruneDuplicate1HrFlows, reorderAnyOrderInCategory, removeFollowFlowDoc, rollEverydayFlow, stepCategoryId, upsertFollowFlow } from "../lib/flowService";
 import { markAppDataCleared, BASELINE_CLEARED_AT, isCreatedAfterClear } from "../lib/appStateService";
 import { clearAllCollabDocs } from "../lib/collabService";
 import { deleteGoogleTask } from "../lib/googleTasksService";
 import { clearAllFocusSessionDocs, upsertFocusSession } from "../lib/focusSessionService";
 import { upsertUserTask, removeUserTaskDoc, clearAllUserTaskDocs } from "../lib/taskService";
-import { upsertDailyMood, clearAllDailyMoodDocs } from "../lib/moodService";
 
 const MAX_ITERATION = 10;
 
@@ -215,22 +214,6 @@ function syncTaskRemove(id) {
   });
 }
 
-function syncMoodUpsert(dateKey, moodData) {
-  if (!dateKey || !moodData?.moodId) return;
-  const directUid = auth.currentUser?.uid;
-  if (directUid) {
-    upsertDailyMood(directUid, dateKey, moodData).catch((err) => {
-      console.warn("Mood upsert failed:", err);
-    });
-    return;
-  }
-  getAuthenticatedUid().then((uid) => {
-    if (uid) {
-      upsertDailyMood(uid, dateKey, moodData).catch((err) => console.warn("Deferred mood upsert failed:", err));
-    }
-  });
-}
-
 function makeTask({ title, description = "", dateKey = todayKey(), firstDateKey, assignedTo = null, assignedBy = null, analysis }) {
   return {
     id: uuid(),
@@ -273,7 +256,6 @@ export const useTaskStore = create(
       soundEnabled: true,
       streakShields: { month: "", remaining: 2, usedDates: [] },
       customRewards: {}, // { [achievementId]: string }
-      dailyMoods: {}, // { [dateKey]: { moodId, note, recordedAt } }
       focusTimer: {
         active: false,
         secondsLeft: 1500,
@@ -355,21 +337,6 @@ export const useTaskStore = create(
           }
           return { customRewards: next };
         }),
-
-      recordDailyMood: (dateKey, moodId, note = "") => {
-        const moodEntry = {
-          moodId,
-          note: (note || "").trim().slice(0, 140),
-          recordedAt: new Date().toISOString(),
-        };
-        set((s) => ({
-          dailyMoods: {
-            ...(s.dailyMoods || {}),
-            [dateKey]: moodEntry,
-          },
-        }));
-        syncMoodUpsert(dateKey, moodEntry);
-      },
 
       setFocusTimer: (updater) =>
         set((s) => {
@@ -513,10 +480,6 @@ export const useTaskStore = create(
       setTasks: (tasks) =>
         set({ tasks: Array.isArray(tasks) ? tasks : [] }),
 
-      /** Called by Firestore listener to replace dailyMoods from cloud. */
-      setDailyMoods: (dailyMoods) =>
-        set({ dailyMoods: dailyMoods && typeof dailyMoods === "object" ? dailyMoods : {} }),
-
       /** Called by Firestore listener to replace focusHistory from cloud. */
       setFocusHistory: (focusHistory) =>
         set({ focusHistory: Array.isArray(focusHistory) ? focusHistory : [] }),
@@ -532,7 +495,6 @@ export const useTaskStore = create(
           followFlows: [],
           activeWorkspaceId: DEFAULT_WORKSPACE_ID,
           persona: [],
-          dailyMoods: {},
           streakShields: { month: "", remaining: 2, usedDates: [] },
           customRewards: {},
           members: [],
@@ -1051,6 +1013,7 @@ export const useTaskStore = create(
             : null;
         const gap = Number(opts.gapDays);
         const gapDays = Number.isFinite(gap) && gap > 0 ? Math.min(30, Math.max(0, Math.round(gap))) : null;
+        const daysOfWeek = normalizeDaysOfWeek(opts.daysOfWeek);
         const day = todayKey();
         const step = {
           id: uuid(),
@@ -1060,6 +1023,7 @@ export const useTaskStore = create(
           startDate,
           endDate,
           gapDays,
+          daysOfWeek,
           categoryId: null,
           dateKey: day,
           isMandatory: Boolean(opts.isMandatory || opts.mandatory || opts.starred),
@@ -1145,6 +1109,9 @@ export const useTaskStore = create(
                 const g = Number(patch.gapDays);
                 updates.gapDays = Number.isFinite(g) && g > 0 ? Math.min(30, Math.max(0, Math.round(g))) : null;
               }
+              if (Object.prototype.hasOwnProperty.call(patch, "daysOfWeek")) {
+                updates.daysOfWeek = normalizeDaysOfWeek(patch.daysOfWeek);
+              }
               if (Object.prototype.hasOwnProperty.call(patch, "isMandatory")) {
                 updates.isMandatory = Boolean(patch.isMandatory);
               }
@@ -1206,7 +1173,7 @@ export const useTaskStore = create(
         return next;
       },
 
-      batchUpdateFlowStepsDates: (flowId, stepIds = [], { startDate, endDate, gapDays }) => {
+      batchUpdateFlowStepsDates: (flowId, stepIds = [], { startDate, endDate, gapDays, daysOfWeek }) => {
         if (!flowId || !Array.isArray(stepIds) || stepIds.length === 0) return null;
         const idSet = new Set(stepIds);
         let next = null;
@@ -1227,6 +1194,9 @@ export const useTaskStore = create(
               if (gapDays !== undefined) {
                 const g = Number(gapDays);
                 updates.gapDays = Number.isFinite(g) && g > 0 ? Math.min(30, Math.max(0, Math.round(g))) : null;
+              }
+              if (daysOfWeek !== undefined) {
+                updates.daysOfWeek = normalizeDaysOfWeek(daysOfWeek);
               }
               return { ...st, ...updates };
             });
@@ -1467,7 +1437,7 @@ export const useTaskStore = create(
         if (next) syncFlowUpsert(next);
       },
 
-      /** Wipe all task data, quick tasks, flows, mood logs, rewards, and cloud docs for a completely fresh start. */
+      /** Wipe all task data, quick tasks, flows, rewards, and cloud docs for a completely fresh start. */
       resetAppData: async () => {
         const uid = auth.currentUser?.uid;
         const clearedAt = Math.max(Date.now(), BASELINE_CLEARED_AT);
@@ -1479,7 +1449,6 @@ export const useTaskStore = create(
           followFlows: [],
           activeWorkspaceId: DEFAULT_WORKSPACE_ID,
           persona: [],
-          dailyMoods: {},
           streakShields: { month: "", remaining: 2, usedDates: [] },
           customRewards: {},
           members: [],
@@ -1520,7 +1489,6 @@ export const useTaskStore = create(
           await clearAllCollabDocs(uid);
           await clearAllFocusSessionDocs(uid);
           await clearAllUserTaskDocs(uid);
-          await clearAllDailyMoodDocs(uid);
         } catch (err) {
           set(wipe);
           throw err;
@@ -1619,11 +1587,7 @@ export const useTaskStore = create(
           };
         });
 
-        // 4. Daily moods: keep only today's mood
-        const currentMoods = get().dailyMoods || {};
-        const updatedMoods = currentMoods[today] ? { [today]: currentMoods[today] } : {};
-
-        // 5. Focus history: keep today
+        // 4. Focus history: keep today
         const currentFocus = get().focusHistory || [];
         const updatedFocus = currentFocus.filter((h) => h.dateKey === today);
 
@@ -1632,7 +1596,6 @@ export const useTaskStore = create(
           quickTasks: updatedQuickTasks,
           tasks: updatedTasks,
           followFlows: updatedFlows,
-          dailyMoods: updatedMoods,
           focusHistory: updatedFocus,
         });
 
@@ -1867,7 +1830,7 @@ export const useTaskStore = create(
         focusTimer: state.focusTimer,
 
         // NOTE: tasks, quickTasks, quickWorkspaces, quickLabels, followFlows,
-        //       dailyMoods, focusHistory — all come from Firestore listeners.
+        //       focusHistory — all come from Firestore listeners.
         //       They are intentionally NOT persisted to localStorage.
       }),
       // Strip any stale keys and all Firestore-backed arrays from old snapshots
@@ -1928,7 +1891,6 @@ export const useTaskStore = create(
           quickWorkspaces: [makeDefaultWorkspace()],
           quickLabels: [],
           followFlows: [],
-          dailyMoods: {},
           focusHistory: [],
           members: [],
           onePassword: null,

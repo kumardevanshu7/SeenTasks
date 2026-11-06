@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, CheckSquare, ClipboardList, Command, GitBranch, LogOut, Menu, Moon, Plus, Settings, Timer, Trash2, TrendingUp, Users, X } from "lucide-react";
+import { BookOpen, CheckSquare, ClipboardList, Command, GitBranch, LogOut, Menu, Plus, Settings, Timer, Trash2, TrendingUp, Users, X } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { useAuth } from "../hooks/useAuth";
 import Logo from "./Logo";
 import FocusTimerModal from "./FocusTimerModal";
-import MoodTrackerModal from "./MoodTrackerModal";
-import { isMoodWindowOpen } from "../lib/moodService";
 import { todayKey } from "../lib/date";
 import { flowProgress, is1HrWorkFlow } from "../lib/flowService";
 import { prefetchRoute } from "../lib/prefetchRoute";
@@ -18,7 +16,6 @@ function warm(path) {
 export default function Navbar() {
   const [open, setOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
-  const [moodOpen, setMoodOpen] = useState(false);
 
   useEffect(() => {
     const onOpenTimer = () => setTimerOpen(true);
@@ -74,9 +71,6 @@ export default function Navbar() {
       }
     }
   }
-  const dailyMoods = useTaskStore((state) => state.dailyMoods) || {};
-  const isTodayMoodLogged = !!dailyMoods[todayKey()];
-  const showMoodLive = isMoodWindowOpen() && !isTodayMoodLogged;
   const connectionCount = useTaskStore((state) => state.connections.length);
   const requestCount = useTaskStore((state) => state.incomingRequests.length);
   const displayName = profile?.displayName || user?.displayName || "Your workspace";
@@ -167,19 +161,6 @@ export default function Navbar() {
           <NavLink to="/app/reports" className={linkClass} onClick={() => setOpen(false)} {...warmProps("/app/reports")}><ClipboardList size={17} /><span>Report</span></NavLink>
           <NavLink to="/app/analytics" className={linkClass} onClick={() => setOpen(false)} {...warmProps("/app/analytics")}><TrendingUp size={17} /><span>Analytics</span></NavLink>
           <NavLink to="/app/guide" className={linkClass} onClick={() => setOpen(false)} {...warmProps("/app/guide")}><BookOpen size={17} /><span>Guide</span></NavLink>
-          
-          <button
-            type="button"
-            className="side-link side-link-btn"
-            onClick={() => {
-              setOpen(false);
-              setMoodOpen(true);
-            }}
-          >
-            <Moon size={17} />
-            <span>Nightly mood</span>
-            {showMoodLive && <em className="em-live" title="7:00 PM reflection window is open!">Live</em>}
-          </button>
 
           <NavLink to="/app/bin" className={linkClass} onClick={() => setOpen(false)} {...warmProps("/app/bin")}><Trash2 size={17} /><span>Abort bin</span>{binCount > 0 && <em>{binCount}</em>}</NavLink>
           <NavLink to="/app/team" className={linkClass} onClick={() => setOpen(false)} {...warmProps("/app/team")}><Users size={17} /><span>Organization</span>{requestCount > 0 ? <em className="em-alert">{requestCount}</em> : connectionCount > 0 && <em>{connectionCount}</em>}</NavLink>
@@ -204,7 +185,6 @@ export default function Navbar() {
       </aside>
 
       <FocusTimerModal open={timerOpen} onClose={() => setTimerOpen(false)} />
-      <MoodTrackerModal open={moodOpen} onClose={() => setMoodOpen(false)} />
     </>
   );
 }

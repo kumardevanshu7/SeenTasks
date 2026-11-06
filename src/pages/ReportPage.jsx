@@ -25,7 +25,6 @@ function yesterdayKey() {
 export default function ReportPage() {
   const followFlows = useTaskStore((s) => s.followFlows) || [];
   const quickTasks = useTaskStore((s) => s.quickTasks) || [];
-  const dailyMoods = useTaskStore((s) => s.dailyMoods) || {};
   const rollEverydayFlows = useTaskStore((s) => s.rollEverydayFlows);
   const [selectedDay, setSelectedDay] = useState(() => yesterdayKey());
   const [periodId, setPeriodId] = useState("week");
@@ -184,7 +183,6 @@ export default function ReportPage() {
           <HabitHeatmap
             quickTasks={quickTasks}
             followFlows={cleanFlows}
-            dailyMoods={dailyMoods}
           />
 
           {liveToday.length > 0 && (

@@ -9,7 +9,6 @@ import {
   CornerDownLeft,
   Folder,
   GitBranch,
-  Moon,
   Plus,
   Search,
   Settings,
@@ -226,18 +225,6 @@ export default function CommandPalette() {
       },
 
       // Instant Actions
-      {
-        id: "act-mood",
-        type: "action",
-        icon: <Moon size={16} className="cmd-icon-mood" />,
-        title: "Open Nightly Mood Reflection",
-        category: "Actions",
-        badge: "Reflection",
-        action: () => {
-          setOpen(false);
-          window.dispatchEvent(new CustomEvent("open-mood-tracker"));
-        },
-      },
       {
         id: "act-sound",
         type: "action",

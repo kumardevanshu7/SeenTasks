@@ -2,11 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { format, subDays, eachDayOfInterval, startOfWeek, endOfWeek, parseISO } from "date-fns";
 import { Calendar, Flame, Sparkles, Trophy, Zap } from "lucide-react";
 import { todayKey, toKey, formatFriendly } from "../lib/date";
-import { MOOD_EXPRESSIONS } from "../lib/moodService";
 import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 import { useTaskStore } from "../store/useTaskStore";
 
-export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyMoods = {} }) {
+export default function HabitHeatmap({ quickTasks = [], followFlows = [] }) {
   const [hoveredDay, setHoveredDay] = useState(null);
   const dataClearedAt = useTaskStore((s) => s.dataClearedAt) || 0;
   const scrollRef = useRef(null);
@@ -80,12 +79,8 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
       const isFuture = dateStr > todayStr;
       const taskCount = tasksPerDay[dateStr] || 0;
       const flowReport = flowReportsPerDay[dateStr] || null;
-      const moodEntry = (!isWiped(dateStr) && dailyMoods[dateStr]) || null;
-      const moodObj = moodEntry?.moodId
-        ? MOOD_EXPRESSIONS.find((m) => m.id === moodEntry.moodId)
-        : null;
 
-      const activityScore = taskCount + (flowReport?.done || 0) + (moodObj ? 1 : 0);
+      const activityScore = taskCount + (flowReport?.done || 0);
       const isActive = activityScore > 0 && !isFuture;
 
       if (isActive) {
@@ -116,8 +111,6 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
         isToday: dateStr === todayStr,
         taskCount,
         flowReport,
-        moodObj,
-        moodThought: moodEntry?.thought || "",
         activityScore,
         level,
       });
@@ -137,7 +130,7 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
     let sCount = 0;
     while (true) {
       const k = format(checkDate, "yyyy-MM-dd");
-      const hasAct = (tasksPerDay[k] || 0) > 0 || (flowReportsPerDay[k]?.done || 0) > 0 || !!dailyMoods[k];
+      const hasAct = (tasksPerDay[k] || 0) > 0 || (flowReportsPerDay[k]?.done || 0) > 0;
       if (hasAct) {
         sCount += 1;
         checkDate = subDays(checkDate, 1);
@@ -146,7 +139,7 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
         if (k === todayStr && sCount === 0) {
           checkDate = subDays(checkDate, 1);
           const yk = format(checkDate, "yyyy-MM-dd");
-          if ((tasksPerDay[yk] || 0) > 0 || (flowReportsPerDay[yk]?.done || 0) > 0 || !!dailyMoods[yk]) {
+          if ((tasksPerDay[yk] || 0) > 0 || (flowReportsPerDay[yk]?.done || 0) > 0) {
             continue;
           }
         }
@@ -177,7 +170,7 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
         longestStreak,
       },
     };
-  }, [quickTasks, followFlows, dailyMoods, dataClearedAt]);
+  }, [quickTasks, followFlows, dataClearedAt]);
 
   return (
     <div className="habit-heatmap-card">
@@ -266,15 +259,12 @@ export default function HabitHeatmap({ quickTasks = [], followFlows = [], dailyM
                   ? hoveredDay.isFuture
                     ? "Upcoming day"
                     : "No activities logged"
-                  : `${hoveredDay.taskCount} tasks · ${hoveredDay.flowReport ? (hoveredDay.flowReport.grade ? `Flow Grade: ${hoveredDay.flowReport.grade}` : "Flow logged") : "No flow"}${hoveredDay.moodObj ? ` · Mood: ${hoveredDay.moodObj.emoji} ${hoveredDay.moodObj.vibeTag}` : ""}`}
+                  : `${hoveredDay.taskCount} tasks · ${hoveredDay.flowReport ? (hoveredDay.flowReport.grade ? `Flow Grade: ${hoveredDay.flowReport.grade}` : "Flow logged") : "No flow"}`}
               </span>
-              {hoveredDay.moodThought && (
-                <em className="hover-mood-thought">“{hoveredDay.moodThought}”</em>
-              )}
             </div>
           ) : (
             <span className="hover-info-placeholder">
-              Hover over any square to inspect your day’s work and reflection.
+              Hover over any square to inspect your day’s tasks and flows.
             </span>
           )}
         </div>

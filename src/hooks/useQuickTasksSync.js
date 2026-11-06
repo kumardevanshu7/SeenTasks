@@ -18,7 +18,6 @@ import {
   upsertFollowFlow,
 } from "../lib/flowService";
 import { listenUserTasks, migrateLocalUserTasks, removeUserTaskDoc } from "../lib/taskService";
-import { listenDailyMoods, migrateLocalDailyMoods } from "../lib/moodService";
 import { listenFocusSessions } from "../lib/focusSessionService";
 
 const LEGACY_MIGRATE_FLAG = "seentasks-qt-legacy-migrated";
@@ -52,7 +51,6 @@ export function useQuickTasksSync() {
   const setQuickLabels = useTaskStore((s) => s.setQuickLabels);
   const setFollowFlows = useTaskStore((s) => s.setFollowFlows);
   const setTasks = useTaskStore((s) => s.setTasks);
-  const setDailyMoods = useTaskStore((s) => s.setDailyMoods);
   const setFocusHistory = useTaskStore((s) => s.setFocusHistory);
 
   useEffect(() => {
@@ -74,7 +72,6 @@ export function useQuickTasksSync() {
     let unsubLabels = null;
     let unsubFlows = null;
     let unsubBoardTasks = null;
-    let unsubMoods = null;
     let unsubFocusSessions = null;
     let clearedAt = useTaskStore.getState().dataClearedAt || 0;
 
@@ -101,18 +98,12 @@ export function useQuickTasksSync() {
         }
         markLegacyMigrated();
 
-        // Migrate local board tasks and daily moods to Firestore (one-time on first sync)
+        // Migrate local board tasks to Firestore (one-time on first sync)
         const localState = useTaskStore.getState();
         const localTasks = Array.isArray(localState.tasks) ? localState.tasks : [];
         if (localTasks.length) {
           await migrateLocalUserTasks(uid, localTasks, clearedAt).catch((err) =>
             console.warn("Board tasks migration failed:", err)
-          );
-        }
-        const localMoods = localState.dailyMoods || {};
-        if (Object.keys(localMoods).length) {
-          await migrateLocalDailyMoods(uid, localMoods, clearedAt).catch((err) =>
-            console.warn("Daily moods migration failed:", err)
           );
         }
       } catch (err) {
@@ -229,16 +220,6 @@ export function useQuickTasksSync() {
         (error) => console.warn("Board tasks listener error:", error)
       );
 
-      // Listen to daily moods in real time
-      unsubMoods = listenDailyMoods(
-        uid,
-        (moodsMap) => {
-          if (!active) return;
-          setDailyMoods(moodsMap);
-        },
-        (error) => console.warn("Daily moods listener error:", error)
-      );
-
       // Listen to focus sessions in real time — Firestore is source of truth
       // This prevents stale localStorage data from surviving a reset
       unsubFocusSessions = listenFocusSessions(
@@ -262,8 +243,7 @@ export function useQuickTasksSync() {
       unsubLabels?.();
       unsubFlows?.();
       unsubBoardTasks?.();
-      unsubMoods?.();
       unsubFocusSessions?.();
     };
-  }, [user?.uid, loading, setQuickTasks, setQuickWorkspaces, setQuickLabels, setFollowFlows, setTasks, setDailyMoods, setFocusHistory]);
+  }, [user?.uid, loading, setQuickTasks, setQuickWorkspaces, setQuickLabels, setFollowFlows, setTasks, setFocusHistory]);
 }

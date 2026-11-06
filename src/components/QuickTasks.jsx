@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, CalendarDays, CalendarRange, CalendarSearch, Check, CheckSquare, ChevronDown, ChevronRight, CircleAlert, Clock, Cloud, FileText, Filter, GitBranch, History, ListTree, Moon, Plus, Sunrise, Tag, Trash2, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, CalendarRange, CalendarSearch, Check, CheckSquare, ChevronDown, ChevronRight, CircleAlert, Clock, Cloud, FileText, Filter, GitBranch, History, ListTree, Plus, Sunrise, Tag, Trash2, X } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import OnePasswordGate from "./OnePasswordGate";
 import CreateLabelModal from "./CreateLabelModal";
-import MoodTrackerModal from "./MoodTrackerModal";
 import { DEFAULT_WORKSPACE_ID, labelColorInk, workspaceColorInk } from "../lib/quickTaskService";
 import { flowColorInk, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked } from "../lib/flowService";
 import { addDaysToKey, formatDateTime, formatDuration, formatDelayDays, formatFriendly, formatMonthDay, delayedCompletionMessage, isBeforeToday, taskDelayDays, todayKey, toKey } from "../lib/date";
 import { playTickSound, triggerConfetti } from "../lib/audioConfetti";
-import { isMoodWindowOpen } from "../lib/moodService";
 import { BASELINE_CLEARED_AT } from "../lib/appStateService";
 
 function getUpcomingWeekend(baseKey) {
@@ -769,7 +767,6 @@ export default function QuickTasks({ dateKey, workspaceId = DEFAULT_WORKSPACE_ID
   const inputRef = useRef(null);
   const lastTapRef = useRef({ time: 0, id: null });
   const lastDoubleActionRef = useRef(0);
-  const [moodModalOpen, setMoodModalOpen] = useState(false);
   const quickTasks = useTaskStore((s) => s.quickTasks);
   const quickLabels = useTaskStore((s) => s.quickLabels);
   const quickWorkspaces = useTaskStore((s) => s.quickWorkspaces);
@@ -1406,16 +1403,6 @@ export default function QuickTasks({ dateKey, workspaceId = DEFAULT_WORKSPACE_ID
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                className="quick-head-tool-btn"
-                onClick={() => setMoodModalOpen(true)}
-                title="Daily Mood & Expression Reflection (Open 7:00 PM – 11:59 PM)"
-              >
-                <Moon size={14} />
-                <span>Nightly mood</span>
-                {isMoodWindowOpen() && <span className="quick-tool-live-dot" title="Window is Live!" />}
-              </button>
             </div>
           </div>
           <p>
@@ -1938,11 +1925,6 @@ export default function QuickTasks({ dateKey, workspaceId = DEFAULT_WORKSPACE_ID
         open={labelModalOpen}
         onClose={() => setLabelModalOpen(false)}
         onCreate={handleCreateLabel}
-      />
-
-      <MoodTrackerModal
-        open={moodModalOpen}
-        onClose={() => setMoodModalOpen(false)}
       />
 
       <OnePasswordGate

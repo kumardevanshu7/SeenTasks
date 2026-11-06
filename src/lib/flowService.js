@@ -295,6 +295,49 @@ export function stepCategoryId(step, flow) {
   return cats[0]?.id || DEFAULT_FLOW_CATEGORY_ID;
 }
 
+export const WEEKDAY_OPTIONS = [
+  { id: 1, short: "Mon", full: "Monday" },
+  { id: 2, short: "Tue", full: "Tuesday" },
+  { id: 3, short: "Wed", full: "Wednesday" },
+  { id: 4, short: "Thu", full: "Thursday" },
+  { id: 5, short: "Fri", full: "Friday" },
+  { id: 6, short: "Sat", full: "Saturday" },
+  { id: 0, short: "Sun", full: "Sunday" },
+];
+
+export function normalizeDaysOfWeek(val) {
+  if (!val) return null;
+  const arr = Array.isArray(val) ? val : [];
+  const cleaned = Array.from(
+    new Set(
+      arr
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+    )
+  ).sort((a, b) => {
+    // Sort Mon (1) to Sun (0)
+    const orderA = a === 0 ? 7 : a;
+    const orderB = b === 0 ? 7 : b;
+    return orderA - orderB;
+  });
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+export function formatDaysOfWeekLabel(daysOfWeek) {
+  const days = normalizeDaysOfWeek(daysOfWeek);
+  if (!days || days.length === 0) return "Daily";
+  if (days.length === 7) return "Daily (Every day)";
+
+  const isWeekdays = days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d));
+  if (isWeekdays) return "Weekdays (Mon–Fri)";
+
+  const isWeekends = days.length === 2 && [0, 6].every((d) => days.includes(d));
+  if (isWeekends) return "Weekends (Sat–Sun)";
+
+  const dayMap = { 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 0: "Sun" };
+  return days.map((d) => dayMap[d]).join(", ");
+}
+
 export function normalizeFlowStep(data = {}, index = 0) {
   const gap = Number(data.gapDays);
   return {
@@ -305,6 +348,7 @@ export function normalizeFlowStep(data = {}, index = 0) {
     startDate: isValidDateKey(data.startDate) ? data.startDate : null,
     endDate: isValidDateKey(data.endDate) ? data.endDate : null,
     gapDays: Number.isFinite(gap) && gap > 0 ? Math.min(30, Math.max(0, Math.round(gap))) : null,
+    daysOfWeek: normalizeDaysOfWeek(data.daysOfWeek),
     categoryId: data.categoryId || DEFAULT_FLOW_CATEGORY_ID,
     dateKey: isValidDateKey(data.dateKey) ? data.dateKey : null,
     isMandatory: Boolean(data.isMandatory || data.mandatory || data.starred),
@@ -404,47 +448,73 @@ export function isEverydayActive(flow, day = null) {
   return true;
 }
 
-/** Returns friendly label for repeat interval / gap. */
-export function getStepCadenceLabel(gapDays) {
+/** Returns friendly label for repeat interval / gap / weekdays. */
+export function getStepCadenceLabel(gapDaysOrStep, maybeDaysOfWeek = null) {
+  let gapDays = null;
+  let daysOfWeek = null;
+
+  if (gapDaysOrStep && typeof gapDaysOrStep === "object") {
+    gapDays = gapDaysOrStep.gapDays;
+    daysOfWeek = gapDaysOrStep.daysOfWeek;
+  } else {
+    gapDays = gapDaysOrStep;
+    daysOfWeek = maybeDaysOfWeek;
+  }
+
+  const cleanedDays = normalizeDaysOfWeek(daysOfWeek);
+  if (cleanedDays && cleanedDays.length > 0) {
+    return formatDaysOfWeekLabel(cleanedDays);
+  }
+
   const g = Number(gapDays) || 0;
-  if (g <= 0) return "Daily";
-  if (g === 1) return "Alternate (1d gap)";
-  if (g === 2) return "Every 3 days (2d gap)";
-  if (g === 3) return "Every 4 days (3d gap)";
-  if (g === 4) return "Every 5 days (4d gap)";
-  if (g === 6) return "Weekly (6d gap)";
+  if (g <= 0) return "Daily (Every day)";
+  if (g === 1) return "Alternate (1 day gap)";
+  if (g === 2) return "Every 3 days (2 days gap)";
+  if (g === 3) return "Every 4 days (3 days gap)";
+  if (g === 4) return "Every 5 days (4 days gap)";
+  if (g === 6) return "Weekly (6 days gap)";
   return `Every ${g + 1} days (${g}d gap)`;
 }
 
-/** Returns the next dateKey when this step will be active. */
-export function getStepNextActiveDay(step, day = null) {
-  const d = day || todayKey();
-  const gap = Number(step?.gapDays) || 0;
-  const start = step?.startDate && isValidDateKey(step.startDate) ? step.startDate : null;
-  const end = step?.endDate && isValidDateKey(step.endDate) ? step.endDate : null;
-
-  if (gap <= 0) {
-    if (start && start > d) return start;
-    if (end && end < d) return null;
-    return d;
+/** Returns a compact badge label for step chips (e.g. "Alternate", "3d gap", "Mon–Fri", "Mon, Tue"). */
+export function getStepCadenceShortBadge(step) {
+  if (!step) return "Daily";
+  const cleanedDays = normalizeDaysOfWeek(step.daysOfWeek);
+  if (cleanedDays && cleanedDays.length > 0) {
+    if (cleanedDays.length === 7) return "Every day";
+    const isWeekdays = cleanedDays.length === 5 && [1, 2, 3, 4, 5].every((d) => cleanedDays.includes(d));
+    if (isWeekdays) return "Mon–Fri";
+    const isWeekends = cleanedDays.length === 2 && [0, 6].every((d) => cleanedDays.includes(d));
+    if (isWeekends) return "Sat–Sun";
+    const dayMap = { 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 0: "Sun" };
+    if (cleanedDays.length <= 3) {
+      return cleanedDays.map((d) => dayMap[d]).join(", ");
+    }
+    return `${cleanedDays.length}d/wk`;
   }
-
-  const anchor = start || (step?.dateKey && isValidDateKey(step.dateKey) ? step.dateKey : d);
-  if (d < anchor) return anchor;
-
-  const interval = gap + 1;
-  const diff = daysBetween(anchor, d);
-  const remainder = diff % interval;
-  const nextKey = remainder === 0 ? d : addDaysToKey(d, interval - remainder);
-  if (end && nextKey > end) return null;
-  return nextKey;
+  const g = Number(step.gapDays) || 0;
+  if (g <= 0) return "Daily";
+  if (g === 1) return "Alternate";
+  return `${g}d gap`;
 }
 
-/** Step counts for this day: optional startDate ≤ day ≤ optional endDate and satisfies optional gapDays. */
+/** Step counts for this day: optional startDate ≤ day ≤ optional endDate and satisfies optional daysOfWeek or gapDays. */
 export function isFlowStepActiveOnDay(step, day = null) {
   const d = day || todayKey();
   if (step?.startDate && isValidDateKey(step.startDate) && step.startDate > d) return false;
   if (step?.endDate && isValidDateKey(step.endDate) && step.endDate < d) return false;
+
+  const daysOfWeek = normalizeDaysOfWeek(step?.daysOfWeek);
+  if (daysOfWeek && daysOfWeek.length > 0) {
+    const parts = d.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      const dow = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+      if (!daysOfWeek.includes(dow)) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   const gap = Number(step?.gapDays) || 0;
   if (gap > 0) {
@@ -464,6 +534,27 @@ export function isFlowStepActiveOnDay(step, day = null) {
   }
 
   return true;
+}
+
+/** Returns the next dateKey when this step will be active (up to 60 days ahead). */
+export function getStepNextActiveDay(step, day = null, strictlyAfter = false) {
+  const d = day || todayKey();
+  const start = step?.startDate && isValidDateKey(step.startDate) ? step.startDate : null;
+  const end = step?.endDate && isValidDateKey(step.endDate) ? step.endDate : null;
+
+  if (end && end < d) return null;
+
+  const baseDate = start && start > d ? start : d;
+  const startOffset = strictlyAfter ? 1 : (baseDate === d && isFlowStepActiveOnDay(step, d) ? 1 : 0);
+
+  for (let offset = startOffset; offset <= 60; offset++) {
+    const targetKey = addDaysToKey(baseDate, offset);
+    if (end && targetKey > end) return null;
+    if (isFlowStepActiveOnDay(step, targetKey)) {
+      return targetKey;
+    }
+  }
+  return null;
 }
 
 /** Steps that belong in today’s Everyday sequence (all steps for one-shot flows). */
@@ -915,6 +1006,7 @@ export async function upsertFollowFlow(uid, flow) {
           startDate: isValidDateKey(s.startDate) ? s.startDate : null,
           endDate: isValidDateKey(s.endDate) ? s.endDate : null,
           gapDays: Number.isFinite(gap) && gap > 0 ? Math.min(30, Math.max(0, Math.round(gap))) : null,
+          daysOfWeek: normalizeDaysOfWeek(s.daysOfWeek),
           categoryId: s.categoryId || DEFAULT_FLOW_CATEGORY_ID,
           dateKey: isValidDateKey(s.dateKey) ? s.dateKey : (is1HrWorkFlow(flow) ? todayKey() : null),
           isMandatory: Boolean(s.isMandatory || s.mandatory || s.starred),
