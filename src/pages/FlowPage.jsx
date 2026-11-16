@@ -345,6 +345,7 @@ export default function FlowPage() {
   }, [flow, rollEverydayFlows]);
 
   const isEveryday = flow?.repeat === "daily";
+  const is1HrFlow = is1HrWorkFlow(flow);
   const categories = isEveryday ? flowCategories(flow) : [];
   const activeCat = categories.some((c) => c.id === activeCategoryId)
     ? activeCategoryId
@@ -418,14 +419,14 @@ export default function FlowPage() {
     );
   }
 
-  const day = selectedDate || todayKey();
+  const day = !is1HrFlow && selectedDate ? selectedDate : todayKey();
   const isViewingToday = day === todayKey();
   const prog = flowProgress(flow, day);
   const steps = flow.steps || [];
   const everydayActive = isEveryday && isEverydayActive(flow, day);
 
   const flowDayCounts = useMemo(() => {
-    if (!isEveryday || !flow) return {};
+    if (!isEveryday || is1HrFlow || !flow) return {};
     const map = {};
     const base = new Date();
     base.setHours(0, 0, 0, 0);
@@ -440,10 +441,9 @@ export default function FlowPage() {
       }
     }
     return map;
-  }, [flow, isEveryday]);
+  }, [flow, isEveryday, is1HrFlow]);
   const anyOrder = isEveryday && Boolean(flow.anyOrder);
   const activeCatMeta = categories.find((c) => c.id === activeCat) || null;
-  const is1HrFlow = is1HrWorkFlow(flow);
   const themeBg = isEveryday && activeCatMeta
     ? flowColorValue(activeCatMeta.color)
     : flow.color;
@@ -1254,7 +1254,7 @@ export default function FlowPage() {
                 : prog.complete
                   ? "All steps complete."
                   : `${prog.done} of ${prog.total} complete · next unlocks after the current step.`}
-            {isEveryday && everydayActive && isViewingToday && (
+            {isEveryday && !is1HrFlow && everydayActive && isViewingToday && (
               flow.startDate && flow.endDate
                 ? ` Active ${formatFriendly(flow.startDate)} – ${formatFriendly(flow.endDate)}${calculateDayCount(flow.startDate, flow.endDate) ? ` (${calculateDayCount(flow.startDate, flow.endDate)} days total)` : ""}.`
                 : flow.endDate
@@ -1269,106 +1269,110 @@ export default function FlowPage() {
             <div className="flow-meta-block">
               {editing ? (
                 <>
-                  <div className="flow-dates-row" style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "12px" }}>
-                    <label className="flow-end-date-field" style={{ flex: 1, minWidth: "140px" }}>
-                      <span>Start date</span>
-                      <input
-                        className="text-input"
-                        type="date"
-                        value={startFlowDraft}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setStartFlowDraft(val);
-                          if (!val) {
-                            updateFollowFlow(flow.id, { startDate: null });
-                          } else if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-                            if (endDraft && val > endDraft) {
-                              setEndDraft(val);
-                              updateFollowFlow(flow.id, { startDate: val, endDate: val });
-                            } else {
-                              updateFollowFlow(flow.id, { startDate: val });
-                            }
-                          }
-                        }}
-                        onBlur={saveFlowStartDate}
-                        aria-label="Everyday start date"
-                      />
-                      {startFlowDraft && (
-                        <button
-                          type="button"
-                          className="flow-end-date-clear"
-                          onClick={() => {
-                            setStartFlowDraft("");
-                            updateFollowFlow(flow.id, { startDate: null });
-                          }}
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </label>
-                    <label className="flow-end-date-field" style={{ flex: 1, minWidth: "140px" }}>
-                      <span>End date</span>
-                      <input
-                        className="text-input"
-                        type="date"
-                        value={endDraft}
-                        onChange={(e) => {
-                          const newEnd = e.target.value;
-                          setEndDraft(newEnd);
-                          if (!newEnd) {
-                            updateFollowFlow(flow.id, { endDate: null });
-                          } else if (/^\d{4}-\d{2}-\d{2}$/.test(newEnd)) {
-                            if (startFlowDraft && newEnd < startFlowDraft) {
-                              setStartFlowDraft(newEnd);
-                              updateFollowFlow(flow.id, { startDate: newEnd, endDate: newEnd });
-                            } else {
-                              updateFollowFlow(flow.id, { endDate: newEnd });
-                            }
-                          }
-                        }}
-                        onBlur={saveEndDate}
-                        aria-label="Everyday end date"
-                      />
-                      {endDraft && (
-                        <button
-                          type="button"
-                          className="flow-end-date-clear"
-                          onClick={() => {
-                            setEndDraft("");
-                            updateFollowFlow(flow.id, { endDate: null });
-                          }}
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </label>
-                  </div>
+                  {!is1HrFlow && (
+                    <>
+                      <div className="flow-dates-row" style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginBottom: "12px" }}>
+                        <label className="flow-end-date-field" style={{ flex: 1, minWidth: "140px" }}>
+                          <span>Start date</span>
+                          <input
+                            className="text-input"
+                            type="date"
+                            value={startFlowDraft}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setStartFlowDraft(val);
+                              if (!val) {
+                                updateFollowFlow(flow.id, { startDate: null });
+                              } else if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                                if (endDraft && val > endDraft) {
+                                  setEndDraft(val);
+                                  updateFollowFlow(flow.id, { startDate: val, endDate: val });
+                                } else {
+                                  updateFollowFlow(flow.id, { startDate: val });
+                                }
+                              }
+                            }}
+                            onBlur={saveFlowStartDate}
+                            aria-label="Everyday start date"
+                          />
+                          {startFlowDraft && (
+                            <button
+                              type="button"
+                              className="flow-end-date-clear"
+                              onClick={() => {
+                                setStartFlowDraft("");
+                                updateFollowFlow(flow.id, { startDate: null });
+                              }}
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </label>
+                        <label className="flow-end-date-field" style={{ flex: 1, minWidth: "140px" }}>
+                          <span>End date</span>
+                          <input
+                            className="text-input"
+                            type="date"
+                            value={endDraft}
+                            onChange={(e) => {
+                              const newEnd = e.target.value;
+                              setEndDraft(newEnd);
+                              if (!newEnd) {
+                                updateFollowFlow(flow.id, { endDate: null });
+                              } else if (/^\d{4}-\d{2}-\d{2}$/.test(newEnd)) {
+                                if (startFlowDraft && newEnd < startFlowDraft) {
+                                  setStartFlowDraft(newEnd);
+                                  updateFollowFlow(flow.id, { startDate: newEnd, endDate: newEnd });
+                                } else {
+                                  updateFollowFlow(flow.id, { endDate: newEnd });
+                                }
+                              }
+                            }}
+                            onBlur={saveEndDate}
+                            aria-label="Everyday end date"
+                          />
+                          {endDraft && (
+                            <button
+                              type="button"
+                              className="flow-end-date-clear"
+                              onClick={() => {
+                                setEndDraft("");
+                                updateFollowFlow(flow.id, { endDate: null });
+                              }}
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </label>
+                      </div>
 
-                  {startFlowDraft && endDraft && calculateDayCount(startFlowDraft, endDraft) ? (
-                    <div
-                      className="flow-dates-duration-badge"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        fontSize: "12px",
-                        fontWeight: "600",
-                        color: "var(--accent, #ea580c)",
-                        background: "var(--accent-subtle, rgba(234, 88, 12, 0.08))",
-                        padding: "5px 12px",
-                        borderRadius: "8px",
-                        alignSelf: "flex-start",
-                        marginBottom: "12px",
-                      }}
-                    >
-                      <Calendar size={13} aria-hidden="true" />
-                      <span>
-                        {calculateDayCount(startFlowDraft, endDraft) === 1
-                          ? "1 day total"
-                          : `${calculateDayCount(startFlowDraft, endDraft)} days total`}
-                      </span>
-                    </div>
-                  ) : null}
+                      {startFlowDraft && endDraft && calculateDayCount(startFlowDraft, endDraft) ? (
+                        <div
+                          className="flow-dates-duration-badge"
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            fontSize: "12px",
+                            fontWeight: "600",
+                            color: "var(--accent, #ea580c)",
+                            background: "var(--accent-subtle, rgba(234, 88, 12, 0.08))",
+                            padding: "5px 12px",
+                            borderRadius: "8px",
+                            alignSelf: "flex-start",
+                            marginBottom: "12px",
+                          }}
+                        >
+                          <Calendar size={13} aria-hidden="true" />
+                          <span>
+                            {calculateDayCount(startFlowDraft, endDraft) === 1
+                              ? "1 day total"
+                              : `${calculateDayCount(startFlowDraft, endDraft)} days total`}
+                          </span>
+                        </div>
+                      ) : null}
+                    </>
+                  )}
 
                   <label className="flow-everyday-toggle">
                     <input
@@ -1451,7 +1455,7 @@ export default function FlowPage() {
         </div>
       </header>
 
-      {isEveryday && (
+      {isEveryday && !is1HrFlow && (
         <div className="flow-date-strip-section">
           <div className="flow-date-strip-meta">
             <span className="flow-date-strip-title">
@@ -2104,7 +2108,7 @@ export default function FlowPage() {
         </div>
       )}
 
-      {isEveryday && <EverydayMiniCalendar flow={flow} />}
+      {isEveryday && !is1HrFlow && <EverydayMiniCalendar flow={flow} />}
 
       <OnePasswordGate
         open={Boolean(gate)}
