@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import AppLayout from "./components/AppLayout";
 import LegalLayout from "./components/LegalLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
+import ErrorBoundary from "./components/ErrorBoundary";
 import { useLenis } from "./lib/useLenis";
 import { prefetchCoreApp } from "./lib/prefetchRoute";
 
@@ -34,7 +35,11 @@ const ContactPage = lazy(() => import("./pages/ContactPage"));
 const GuidePage = lazy(() => import("./pages/GuidePage"));
 
 function RouteFallback() {
-  return <div className="route-fallback" aria-hidden="true" />;
+  return (
+    <div className="auth-loading" aria-label="Loading page">
+      <span className="auth-loading-mark" aria-hidden="true">✦</span>
+    </div>
+  );
 }
 
 export default function App() {
@@ -45,8 +50,9 @@ export default function App() {
   }, []);
 
   return (
-    <Suspense fallback={<RouteFallback />}>
-      <Routes>
+    <ErrorBoundary>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
         <Route path="/" element={<LandingPage />} />
 
         <Route element={<LegalLayout />}>
@@ -93,5 +99,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>
+  </ErrorBoundary>
   );
 }
