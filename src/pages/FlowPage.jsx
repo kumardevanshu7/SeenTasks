@@ -5,7 +5,7 @@ import OnePasswordGate from "../components/OnePasswordGate";
 import DateStrip from "../components/DateStrip";
 import RepeatCadencePicker from "../components/RepeatCadencePicker";
 import { useTaskStore } from "../store/useTaskStore";
-import { FLOW_COLORS, FLOW_COLOR_CATEGORIES, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, formatDaysOfWeekLabel, get1HrTaskSuggestions, getStepCadenceLabel, getStepCadenceShortBadge, getStepNextActiveDay, is1HrWorkCategory, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
+import { DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, FLOW_COLOR_CATEGORIES, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, get1HrTaskSuggestions, getStepCadenceLabel, getStepCadenceShortBadge, getStepNextActiveDay, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
 import { labelColorInk } from "../lib/quickTaskService";
 import { calculateDayCount, daysBetween, formatFriendly, todayKey, toKey } from "../lib/date";
 import { playTickSound, triggerConfetti } from "../lib/audioConfetti";
@@ -403,6 +403,24 @@ export default function FlowPage() {
     setBatchFeedback("");
   }, [activeCat]);
 
+  const flowDayCounts = useMemo(() => {
+    if (!isEveryday || is1HrFlow || !flow) return {};
+    const map = {};
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    // Span 14 days before today and 35 days into the future
+    for (let offset = -14; offset <= 35; offset += 1) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + offset);
+      const dKey = toKey(d);
+      const activeCount = (flow.steps || []).filter((s) => isFlowStepActiveOnDay(s, dKey)).length;
+      if (activeCount > 0) {
+        map[dKey] = activeCount;
+      }
+    }
+    return map;
+  }, [flow, isEveryday, is1HrFlow]);
+
   if (followFlows?.length && !flow) {
     const oneHr = followFlows.find((f) => is1HrWorkFlow(f));
     if (oneHr && flowId && (flowId.toLowerCase().includes("1hr") || flowId.toLowerCase().includes("1-hr"))) {
@@ -424,24 +442,6 @@ export default function FlowPage() {
   const prog = flowProgress(flow, day);
   const steps = flow.steps || [];
   const everydayActive = isEveryday && isEverydayActive(flow, day);
-
-  const flowDayCounts = useMemo(() => {
-    if (!isEveryday || is1HrFlow || !flow) return {};
-    const map = {};
-    const base = new Date();
-    base.setHours(0, 0, 0, 0);
-    // Span 14 days before today and 35 days into the future
-    for (let offset = -14; offset <= 35; offset += 1) {
-      const d = new Date(base);
-      d.setDate(base.getDate() + offset);
-      const dKey = toKey(d);
-      const activeCount = (flow.steps || []).filter((s) => isFlowStepActiveOnDay(s, dKey)).length;
-      if (activeCount > 0) {
-        map[dKey] = activeCount;
-      }
-    }
-    return map;
-  }, [flow, isEveryday, is1HrFlow]);
   const anyOrder = isEveryday && Boolean(flow.anyOrder);
   const activeCatMeta = categories.find((c) => c.id === activeCat) || null;
   const themeBg = isEveryday && activeCatMeta
