@@ -578,6 +578,13 @@ fun OneHourDashboardScreen(
                 }
             }
         }
+
+        // Arigato Labs Studio Footer + Main Site Link
+        item {
+            Spacer(modifier = Modifier.height(6.dp))
+            ArigatoFooterCard(siteUrl = session.siteUrl)
+            Spacer(modifier = Modifier.height(8.dp))
+        }
     }
 
     if (showUnlinkDialog) {

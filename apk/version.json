@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "1.2.1",
+  "versionCode": 5,
+  "versionName": "1.2.2",
   "apkUrl": "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/seen-1hr.apk",
-  "notes": "Silent background sync without flickering loading bars every few seconds",
-  "updatedAt": "2026-12-01T17:52:00Z"
+  "notes": "Added Arigato Labs studio footer card and direct link to main SeenTasks web app",
+  "updatedAt": "2026-12-01T18:00:00Z"
 }

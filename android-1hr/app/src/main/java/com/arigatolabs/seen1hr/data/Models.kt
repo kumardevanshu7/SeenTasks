@@ -9,6 +9,7 @@ data class PairedSession(
     val refreshToken: String,
     val apiKey: String,
     val projectId: String,
+    val siteUrl: String = "https://seentasks.vercel.app",
 )
 
 data class FlowCategory(

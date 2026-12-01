@@ -360,6 +360,8 @@ fun QrScanScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(4.dp))
+        ArigatoFooterCard(siteUrl = DEFAULT_MAIN_SITE_URL)
         Spacer(modifier = Modifier.height(16.dp))
     }
 }

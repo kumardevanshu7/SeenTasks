@@ -66,6 +66,8 @@ class AuthPairingManager(context: Context) {
             refreshToken = rt,
             apiKey = apiKey,
             projectId = projectId,
+            siteUrl = prefs.getString("siteUrl", null)?.takeIf { it.isNotBlank() }
+                ?: "https://seentasks.vercel.app",
         )
     }
 
@@ -79,6 +81,7 @@ class AuthPairingManager(context: Context) {
             .putString("refreshToken", session.refreshToken)
             .putString("apiKey", session.apiKey)
             .putString("projectId", session.projectId)
+            .putString("siteUrl", session.siteUrl)
             .remove("lastRemoteTimerUpdateTime")
             .apply()
     }
@@ -93,6 +96,7 @@ class AuthPairingManager(context: Context) {
             .remove("refreshToken")
             .remove("apiKey")
             .remove("projectId")
+            .remove("siteUrl")
             .remove("cachedIdToken")
             .remove("idTokenExpiryMs")
             .remove("lastRemoteTimerUpdateTime")
@@ -131,6 +135,12 @@ class AuthPairingManager(context: Context) {
             val projectId = obj.optString("p").ifBlank { obj.optString("projectId") }.trim()
             val email = obj.optString("e").ifBlank { obj.optString("email") }.trim()
             val name = obj.optString("n").ifBlank { obj.optString("name") }.trim()
+            val rawSiteUrl = obj.optString("s").ifBlank { obj.optString("siteUrl") }.trim()
+            val siteUrl = if (rawSiteUrl.startsWith("https://") || rawSiteUrl.startsWith("http://")) {
+                rawSiteUrl
+            } else {
+                "https://seentasks.vercel.app"
+            }
 
             if (uid.isEmpty() || hash.isEmpty() || rt.isEmpty() || apiKey.isEmpty() || projectId.isEmpty()) {
                 return Result.failure(
@@ -148,6 +158,7 @@ class AuthPairingManager(context: Context) {
                     refreshToken = rt,
                     apiKey = apiKey,
                     projectId = projectId,
+                    siteUrl = siteUrl,
                 )
             )
         } catch (_: Exception) {

@@ -7,7 +7,7 @@ export const SEP_1HR_APK_URL = "/apk/seen-1hr.apk";
 export const SEP_1HR_APP_META = {
   name: "Seen 1hr",
   packageName: "com.arigatolabs.seen1hr",
-  version: "1.2.1",
+  version: "1.2.2",
   fileName: "seen-1hr.apk",
   localPath: "apk/seen-1hr.apk",
 };
@@ -110,6 +110,13 @@ export async function createSep1HrPairing(user, existingConfig = null) {
     { merge: true }
   );
 
+  const origin =
+    typeof window !== "undefined" &&
+    window.location?.origin?.startsWith("https://") &&
+    !window.location.hostname?.includes("localhost")
+      ? window.location.origin
+      : "https://seentasks.vercel.app";
+
   const qrPayload = {
     v: 1,
     u: user.uid,
@@ -119,6 +126,7 @@ export async function createSep1HrPairing(user, existingConfig = null) {
     r: refreshToken,
     k: import.meta.env.VITE_FIREBASE_API_KEY,
     p: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    s: origin,
   };
   const qrText = JSON.stringify(qrPayload);
   const pairingCode = `st1hr_pair_${encodeBase64UrlUtf8(qrText)}`;
