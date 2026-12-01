@@ -2,13 +2,11 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
-  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Flame,
-  Layers,
   Moon,
   Sparkles,
   Sun,
@@ -20,7 +18,7 @@ import {
 } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { computeAnalytics, ANALYTICS_RANGES } from "../lib/analyticsService";
-import { evaluateUnlockedIds } from "../lib/flowAchievements";
+import { evaluateUnlockedIds, FLOW_ACHIEVEMENTS } from "../lib/flowAchievements";
 import HabitHeatmap from "../components/HabitHeatmap";
 import FocusHeatmap from "../components/FocusHeatmap";
 
@@ -69,7 +67,6 @@ export default function AnalyticsPage() {
     dailyTrend,
     hourlyDistribution,
     periodBreakdown,
-    totalHourlyCompletions,
     peakHourWindow,
     categoryBreakdown,
     smartInsights,
@@ -154,7 +151,7 @@ export default function AnalyticsPage() {
             <small>shields left</small>
           </div>
           <div className="analytics-kpi-foot">
-            <span>{overview.achievementsCount} / 250 achievements unlocked</span>
+            <span>{overview.achievementsCount} / {FLOW_ACHIEVEMENTS.length} achievements unlocked</span>
           </div>
         </div>
 
@@ -397,7 +394,7 @@ export default function AnalyticsPage() {
           <div className="analytics-hourly-bars">
             {hourlyDistribution
               .filter((h) => h.hour >= 6 && h.hour <= 23)
-              .map((h, i) => {
+              .map((h) => {
                 const isHovered = activeHoverHour === h.hour;
                 const isPeak = h.pct >= 70 && h.count > 0;
                 return (

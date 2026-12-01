@@ -1,8 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Gift, Plus, Shield, Trophy, X } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowLeft, Gift, Plus, Search, Shield, Sparkles, Trophy, X } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
-import { FLOW_ACHIEVEMENTS, evaluateUnlockedIds } from "../lib/flowAchievements";
+import {
+  ACHIEVEMENT_CATEGORIES,
+  evaluateUnlockedIds,
+  FLOW_ACHIEVEMENTS,
+  getAchievementCategory,
+} from "../lib/flowAchievements";
 
 function ProgressRing({ earned, total }) {
   const size = 168;
@@ -39,7 +45,8 @@ function ProgressRing({ earned, total }) {
 }
 
 export default function AchievementsPage() {
-  const followFlows = useTaskStore((s) => s.followFlows) || [];
+  const rawFollowFlows = useTaskStore((s) => s.followFlows);
+  const followFlows = useMemo(() => rawFollowFlows || [], [rawFollowFlows]);
   const getStreakShields = useTaskStore((s) => s.getStreakShields);
   const streakShields = getStreakShields ? getStreakShields() : { remaining: 2 };
   const freshStartUnlocked = useTaskStore((s) => Boolean(s.freshStartUnlocked));
@@ -48,6 +55,8 @@ export default function AchievementsPage() {
 
   const [rewardModalAchieve, setRewardModalAchieve] = useState(null);
   const [rewardInput, setRewardInput] = useState("");
+  const [activeCategory, setActiveCategory] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const unlocked = useMemo(
     () => evaluateUnlockedIds(followFlows, streakShields.usedDates || [], { freshStartUnlocked }),
@@ -55,6 +64,22 @@ export default function AchievementsPage() {
   );
   const earned = FLOW_ACHIEVEMENTS.filter((a) => unlocked.has(a.id));
   const locked = FLOW_ACHIEVEMENTS.filter((a) => !unlocked.has(a.id));
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const matchesFilter = (a) => {
+    if (activeCategory !== "all" && getAchievementCategory(a.id) !== activeCategory) {
+      return false;
+    }
+    if (normalizedQuery) {
+      return (
+        a.title.toLowerCase().includes(normalizedQuery) ||
+        a.hint.toLowerCase().includes(normalizedQuery)
+      );
+    }
+    return true;
+  };
+  const filteredEarned = earned.filter(matchesFilter);
+  const filteredLocked = locked.filter(matchesFilter);
 
   function openRewardModal(achieve) {
     setRewardModalAchieve(achieve);
@@ -106,6 +131,44 @@ export default function AchievementsPage() {
         </div>
       </section>
 
+      <div className="achieve-filter-bar">
+        <div className="achieve-search-wrap">
+          <Search size={14} className="achieve-search-icon" aria-hidden="true" />
+          <input
+            type="search"
+            className="text-input achieve-search-input"
+            placeholder="Search 250 achievements…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search achievements"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="achieve-search-clear"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+        <div className="achieve-category-tabs" role="tablist" aria-label="Achievement categories">
+          {ACHIEVEMENT_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              role="tab"
+              aria-selected={activeCategory === cat.id}
+              className={`achieve-category-pill${activeCategory === cat.id ? " is-active" : ""}`}
+              onClick={() => setActiveCategory(cat.id)}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <section className="flow-section" aria-label="Unlocked">
         <div className="flow-list-head">
           <div>
@@ -113,20 +176,28 @@ export default function AchievementsPage() {
             <p className="flow-section-sub">Badges you’ve already earned · Tap to set or view custom rewards</p>
           </div>
         </div>
-        {earned.length === 0 ? (
-          <p className="flow-section-empty">None yet — finish a category tab today to take First win.</p>
+        {filteredEarned.length === 0 ? (
+          <p className="flow-section-empty">
+            {earned.length === 0
+              ? "None yet — finish a category tab today to unlock First win, or wipe out for Fresh new start."
+              : "No unlocked badges match this filter."}
+          </p>
         ) : (
           <div className="achieve-page-grid">
-            {earned.map((a) => {
+            {filteredEarned.map((a, idx) => {
               const reward = customRewards[a.id];
+              const isFresh = a.id === "fresh-new-start";
               return (
-                <article
+                <motion.article
                   key={a.id}
-                  className="achieve-page-card is-earned is-clickable"
+                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.24) }}
+                  className={`achieve-page-card is-earned is-clickable${isFresh ? " is-fresh-start" : ""}`}
                   onClick={() => openRewardModal(a)}
                   title="Click to set custom reward"
                 >
-                  <Trophy size={20} aria-hidden="true" />
+                  {isFresh ? <Sparkles size={20} aria-hidden="true" /> : <Trophy size={20} aria-hidden="true" />}
                   <strong>{a.title}</strong>
                   <span>{a.hint}</span>
                   {reward ? (
@@ -138,7 +209,7 @@ export default function AchievementsPage() {
                       <Plus size={11} /> Add reward
                     </span>
                   )}
-                </article>
+                </motion.article>
               );
             })}
           </div>
@@ -149,31 +220,37 @@ export default function AchievementsPage() {
         <div className="flow-list-head">
           <div>
             <h2>Still locked</h2>
-            <p className="flow-section-sub">{locked.length} left to chase · Tap to attach milestone target reward</p>
+            <p className="flow-section-sub">
+              {filteredLocked.length} {activeCategory === "all" && !normalizedQuery ? "left to chase" : "matching"} · Tap to attach milestone target reward
+            </p>
           </div>
         </div>
-        <div className="achieve-page-grid">
-          {locked.map((a) => {
-            const reward = customRewards[a.id];
-            return (
-              <article
-                key={a.id}
-                className="achieve-page-card is-clickable"
-                onClick={() => openRewardModal(a)}
-                title="Click to set target reward"
-              >
-                <Trophy size={20} aria-hidden="true" />
-                <strong>{a.title}</strong>
-                <span>{a.hint}</span>
-                {reward && (
-                  <span className="achieve-reward-tag is-pending" title="Reward when unlocked">
-                    <Gift size={12} /> {reward}
-                  </span>
-                )}
-              </article>
-            );
-          })}
-        </div>
+        {filteredLocked.length === 0 ? (
+          <p className="flow-section-empty">No locked badges match this filter.</p>
+        ) : (
+          <div className="achieve-page-grid">
+            {filteredLocked.map((a) => {
+              const reward = customRewards[a.id];
+              return (
+                <article
+                  key={a.id}
+                  className="achieve-page-card is-clickable"
+                  onClick={() => openRewardModal(a)}
+                  title="Click to set target reward"
+                >
+                  <Trophy size={20} aria-hidden="true" />
+                  <strong>{a.title}</strong>
+                  <span>{a.hint}</span>
+                  {reward && (
+                    <span className="achieve-reward-tag is-pending" title="Reward when unlocked">
+                      <Gift size={12} /> {reward}
+                    </span>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Custom Reward Modal */}

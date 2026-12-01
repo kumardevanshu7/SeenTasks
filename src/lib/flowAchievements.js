@@ -272,8 +272,47 @@ export const FLOW_ACHIEVEMENTS = [
   { id: "flow-steps-10", title: "Ten-step power", hint: "Run an Everyday flow with at least 10 steps" },
 ];
 
+export const ACHIEVEMENT_CATEGORIES = [
+  { id: "all", label: "All" },
+  { id: "setup", label: "Setup & Reset" },
+  { id: "steps", label: "Steps" },
+  { id: "wins", label: "Tab Wins" },
+  { id: "sweeps", label: "Daily Sweeps" },
+  { id: "streaks", label: "Streaks" },
+  { id: "loyalty", label: "Tab Loyalty" },
+  { id: "iron", label: "Iron Tab" },
+  { id: "grades", label: "Grades" },
+  { id: "reports", label: "Reports" },
+];
+
+export function getAchievementCategory(id = "") {
+  if (id === "any-step" || id.startsWith("steps-")) return "steps";
+  if (id === "first-win" || id.startsWith("wins-")) return "wins";
+  if (
+    id.startsWith("same-day-") ||
+    ["double-win", "triple-win", "quad-win", "penta-win", "full-board", "closer", "half-day"].includes(id) ||
+    id.startsWith("pct-") ||
+    id.startsWith("perfect-")
+  ) {
+    return "sweeps";
+  }
+  if (id.startsWith("streak-") || id.startsWith("win-streak-")) return "streaks";
+  if (id.startsWith("loyal-")) return "loyalty";
+  if (id.startsWith("iron-")) return "iron";
+  if (
+    ["grade-c", "grade-b", "a-grade", "a-plus", "b-club", "no-f-week", "gold-week"].includes(id) ||
+    id.startsWith("b-count-") ||
+    id.startsWith("a-count-") ||
+    id.startsWith("ap-count-")
+  ) {
+    return "grades";
+  }
+  if (id === "first-report" || id.startsWith("reports-")) return "reports";
+  return "setup";
+}
+
 function everydayFlows(flows) {
-  return (flows || []).filter((f) => f.repeat === "daily");
+  return (flows || []).filter((f) => f.repeat === "daily" && !is1HrWorkFlow(f));
 }
 
 function catsWonOnDay(flow, dateKey) {
@@ -348,11 +387,14 @@ function totalTabWins(list) {
 }
 
 function totalDoneSteps(list) {
+  const today = todayKey();
   let n = 0;
   list.forEach((f) => {
-    n += flowProgress(f, todayKey()).done;
+    n += flowProgress(f, today).done;
     (f.reports || []).forEach((r) => {
-      n += Number(r.done) || 0;
+      if (r?.dateKey && r.dateKey !== today) {
+        n += Number(r.done) || 0;
+      }
     });
   });
   return n;
@@ -443,9 +485,8 @@ export function evaluateUnlockedIds(flows, shieldDates = [], options = {}) {
   if (!list.length) return unlocked;
 
   // --- Category 9: Flow Setup & Structure ---
-  // Exclude 1-Hr Work focus flow and empty flows so setup badges never unlock prematurely on wipe/creation.
-  const habitFlows = list.filter((f) => !is1HrWorkFlow(f));
-  const activeHabitFlows = habitFlows.filter(
+  // Require real steps/progress so setup badges never unlock prematurely on wipe or empty flow creation.
+  const activeHabitFlows = list.filter(
     (f) => (f.steps || []).length > 0 || (f.reports || []).length > 0
   );
   const hasHabitProgress = activeHabitFlows.some(
@@ -464,7 +505,7 @@ export function evaluateUnlockedIds(flows, shieldDates = [], options = {}) {
   if (maxTabs >= 5) unlocked.add("five-tabs");
   if (maxTabs >= 6) unlocked.add("rainbow");
 
-  const maxStepsInAFlow = Math.max(0, ...habitFlows.map((f) => (f.steps || []).length));
+  const maxStepsInAFlow = Math.max(0, ...list.map((f) => (f.steps || []).length));
   if (maxStepsInAFlow >= 5) unlocked.add("flow-steps-5");
   if (maxStepsInAFlow >= 10) unlocked.add("flow-steps-10");
 
@@ -513,17 +554,20 @@ export function evaluateUnlockedIds(flows, shieldDates = [], options = {}) {
   if (maxSame >= 8) unlocked.add("same-day-8");
 
   let maxPctEver = 0;
-  let totalPerfectDays = 0;
+  const perfectDateKeys = new Set();
   list.forEach((f) => {
     const prog = flowProgress(f, today);
     if (prog.total > 0) maxPctEver = Math.max(maxPctEver, prog.pct);
-    if (prog.complete && prog.total > 0) totalPerfectDays += 1;
+    if (prog.complete && prog.total > 0) perfectDateKeys.add(today);
 
     (f.reports || []).forEach((r) => {
       if (r.total > 0) maxPctEver = Math.max(maxPctEver, r.pct || 0);
-      if ((r.pct || 0) >= 97 && (r.total || 0) > 0) totalPerfectDays += 1;
+      if (r.dateKey && r.dateKey !== today && (r.pct || 0) >= 97 && (r.total || 0) > 0) {
+        perfectDateKeys.add(r.dateKey);
+      }
     });
   });
+  const totalPerfectDays = perfectDateKeys.size;
 
   if (maxPctEver >= 50) unlocked.add("half-day");
   if (maxPctEver >= 60) unlocked.add("pct-60");
@@ -580,34 +624,42 @@ export function evaluateUnlockedIds(flows, shieldDates = [], options = {}) {
   });
 
   // --- Category 7: Grades & Performance Excellence ---
-  let bOrBetterCount = 0;
-  let aOrBetterCount = 0;
-  let aPlusCount = 0;
+  const bDateKeys = new Set();
+  const aDateKeys = new Set();
+  const apDateKeys = new Set();
   let hasC = false;
   let hasB = false;
 
+  const recordGradeForDate = (dateKey, g) => {
+    if (!dateKey || !g) return;
+    if (["A+", "A", "B+", "B", "C+", "C"].includes(g)) hasC = true;
+    if (["A+", "A", "B+", "B"].includes(g)) {
+      hasB = true;
+      bDateKeys.add(dateKey);
+    }
+    if (["A+", "A"].includes(g)) {
+      aDateKeys.add(dateKey);
+    }
+    if (g === "A+") {
+      apDateKeys.add(dateKey);
+    }
+  };
+
   list.forEach((f) => {
     const prog = flowProgress(f, today);
-    const todayGrade = prog.total > 0 ? (prog.pct >= 97 ? "A+" : prog.pct >= 85 ? "A" : prog.pct >= 70 ? "B" : prog.pct >= 50 ? "C" : "F") : null;
-    const allGrades = [
-      todayGrade,
-      ...(f.reports || []).map((r) => r.grade)
-    ].filter(Boolean);
-
-    allGrades.forEach((g) => {
-      if (["A+", "A", "B+", "B", "C+", "C"].includes(g)) hasC = true;
-      if (["A+", "A", "B+", "B"].includes(g)) {
-        hasB = true;
-        bOrBetterCount += 1;
-      }
-      if (["A+", "A"].includes(g)) {
-        aOrBetterCount += 1;
-      }
-      if (g === "A+") {
-        aPlusCount += 1;
+    if (prog.total > 0) {
+      recordGradeForDate(today, prog.grade);
+    }
+    (f.reports || []).forEach((r) => {
+      if (r?.dateKey && r.dateKey !== today && r.grade) {
+        recordGradeForDate(r.dateKey, r.grade);
       }
     });
   });
+
+  const bOrBetterCount = bDateKeys.size;
+  const aOrBetterCount = aDateKeys.size;
+  const aPlusCount = apDateKeys.size;
 
   if (hasC) unlocked.add("grade-c");
   if (hasB) unlocked.add("grade-b");
@@ -701,9 +753,11 @@ export function mergeAchievementRecords(existing, unlockedIds) {
 export function applyAchievementsToFlows(flows, shieldDates = [], options = {}) {
   const ids = evaluateUnlockedIds(flows, shieldDates, options);
   return (flows || []).map((f) => {
-    if (f.repeat !== "daily") return f;
+    if (f.repeat !== "daily" || is1HrWorkFlow(f)) return f;
+    const prevKey = (f.achievements || []).map((a) => a?.id).filter(Boolean).join(",");
     const achievements = mergeAchievementRecords(f.achievements, ids);
-    if (achievements.length === (f.achievements || []).length) return f;
+    const nextKey = achievements.map((a) => a.id).join(",");
+    if (prevKey === nextKey) return f;
     return { ...f, achievements };
   });
 }

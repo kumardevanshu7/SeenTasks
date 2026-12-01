@@ -241,6 +241,22 @@ function makeTask({ title, description = "", dateKey = todayKey(), firstDateKey,
   };
 }
 
+function makeIdleFocusTimer() {
+  return {
+    active: false,
+    secondsLeft: 1500,
+    mode: "focus",
+    running: false,
+    targetEndTime: null,
+    taskId: null,
+    taskTitle: "",
+    flowId: null,
+    sessionId: null,
+    extendedMinutes: 0,
+    autoCompleted: false,
+  };
+}
+
 export const useTaskStore = create(
   persist(
     (set, get) => ({
@@ -257,19 +273,7 @@ export const useTaskStore = create(
       soundEnabled: true,
       streakShields: { month: "", remaining: 2, usedDates: [] },
       customRewards: {}, // { [achievementId]: string }
-      focusTimer: {
-        active: false,
-        secondsLeft: 1500,
-        mode: "focus",
-        running: false,
-        targetEndTime: null,
-        taskId: null,
-        taskTitle: "",
-        flowId: null,
-        sessionId: null,
-        extendedMinutes: 0,
-        autoCompleted: false,
-      },
+      focusTimer: makeIdleFocusTimer(),
       focusHistory: [],
       googleTasksConnected: false,
       googleTasksToken: null,
@@ -505,15 +509,7 @@ export const useTaskStore = create(
           assignedByMe: [],
           assignedToMe: [],
           focusHistory: [],
-          focusTimer: {
-            secondsLeft: 0,
-            running: false,
-            active: false,
-            taskId: null,
-            targetEndTime: null,
-            sessionId: null,
-            mode: "oneHour",
-          },
+          focusTimer: makeIdleFocusTimer(),
         });
       },
 
@@ -1470,15 +1466,7 @@ export const useTaskStore = create(
           googleTasksSyncing: false,
           deletedGoogleTaskIds: [],
           focusHistory: [],
-          focusTimer: {
-            secondsLeft: 0,
-            running: false,
-            active: false,
-            taskId: null,
-            targetEndTime: null,
-            sessionId: null,
-            mode: "oneHour",
-          },
+          focusTimer: makeIdleFocusTimer(),
           dataClearedAt: clearedAt,
           freshStartUnlocked: true,
         };

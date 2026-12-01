@@ -360,7 +360,7 @@ export default function SettingsPage() {
         await new Promise((r) => setTimeout(r, 350));
 
         setResetStage(100);
-        setResetStatusText("Reset complete! Welcome to your fresh start ✨");
+        setResetStatusText("Reset complete! Unlocked your “Fresh new start” achievement ✨");
         setResetCompleted(true);
         if (soundEnabled) playTickSound();
         triggerConfetti();
