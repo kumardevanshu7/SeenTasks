@@ -103,6 +103,9 @@ export default function FlowsPage() {
   const quickLabels = useTaskStore((s) => s.quickLabels) || [];
   const addFollowFlow = useTaskStore((s) => s.addFollowFlow);
   const rollEverydayFlows = useTaskStore((s) => s.rollEverydayFlows);
+  const getStreakShields = useTaskStore((s) => s.getStreakShields);
+  const streakShields = getStreakShields ? getStreakShields() : { usedDates: [] };
+  const freshStartUnlocked = useTaskStore((s) => Boolean(s.freshStartUnlocked));
   const [createOpen, setCreateOpen] = useState(false);
   const [createMode, setCreateMode] = useState("oneshot");
 
@@ -156,7 +159,10 @@ export default function FlowsPage() {
       .filter(Boolean);
   }, [cleanFlows, yKey]);
 
-  const unlocked = useMemo(() => evaluateUnlockedIds(cleanFlows), [cleanFlows]);
+  const unlocked = useMemo(
+    () => evaluateUnlockedIds(cleanFlows, streakShields?.usedDates || [], { freshStartUnlocked }),
+    [cleanFlows, streakShields?.usedDates, freshStartUnlocked]
+  );
   const earnedCount = FLOW_ACHIEVEMENTS.filter((a) => unlocked.has(a.id)).length;
 
   function openCreate(mode = "oneshot") {

@@ -21,7 +21,6 @@ import {
 import { useTaskStore } from "../store/useTaskStore";
 import { computeAnalytics, ANALYTICS_RANGES } from "../lib/analyticsService";
 import { evaluateUnlockedIds } from "../lib/flowAchievements";
-import { todayKey } from "../lib/date";
 import HabitHeatmap from "../components/HabitHeatmap";
 import FocusHeatmap from "../components/FocusHeatmap";
 
@@ -37,6 +36,7 @@ export default function AnalyticsPage() {
   const followFlows = useTaskStore((s) => s.followFlows) || [];
   const workspaces = useTaskStore((s) => s.workspaces) || [];
   const streakShields = useTaskStore((s) => s.streakShields) || null;
+  const freshStartUnlocked = useTaskStore((s) => Boolean(s.freshStartUnlocked));
   const focusHistory = useTaskStore((s) => s.focusHistory) || [];
 
   const totalSprintPages = Math.max(1, Math.ceil(focusHistory.length / SPRINTS_PER_PAGE));
@@ -46,9 +46,9 @@ export default function AnalyticsPage() {
   }, [focusHistory, sprintPage]);
 
   const unlockedAchievementCount = useMemo(() => {
-    const unlocked = evaluateUnlockedIds(followFlows, todayKey(), streakShields?.usedDates || []);
+    const unlocked = evaluateUnlockedIds(followFlows, streakShields?.usedDates || [], { freshStartUnlocked });
     return unlocked.size;
-  }, [followFlows, streakShields]);
+  }, [followFlows, streakShields, freshStartUnlocked]);
 
   const analytics = useMemo(() => {
     return computeAnalytics(

@@ -40,7 +40,9 @@ function ProgressRing({ earned, total }) {
 
 export default function AchievementsPage() {
   const followFlows = useTaskStore((s) => s.followFlows) || [];
-  const streakShields = useTaskStore((s) => s.getStreakShields) ? useTaskStore((s) => s.getStreakShields)() : { remaining: 2 };
+  const getStreakShields = useTaskStore((s) => s.getStreakShields);
+  const streakShields = getStreakShields ? getStreakShields() : { remaining: 2 };
+  const freshStartUnlocked = useTaskStore((s) => Boolean(s.freshStartUnlocked));
   const customRewards = useTaskStore((s) => s.customRewards) || {};
   const setCustomReward = useTaskStore((s) => s.setCustomReward);
 
@@ -48,8 +50,8 @@ export default function AchievementsPage() {
   const [rewardInput, setRewardInput] = useState("");
 
   const unlocked = useMemo(
-    () => evaluateUnlockedIds(followFlows, streakShields.usedDates || []),
-    [followFlows, streakShields.usedDates]
+    () => evaluateUnlockedIds(followFlows, streakShields.usedDates || [], { freshStartUnlocked }),
+    [followFlows, streakShields.usedDates, freshStartUnlocked]
   );
   const earned = FLOW_ACHIEVEMENTS.filter((a) => unlocked.has(a.id));
   const locked = FLOW_ACHIEVEMENTS.filter((a) => !unlocked.has(a.id));

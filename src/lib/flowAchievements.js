@@ -1,5 +1,5 @@
 import { addDaysToKey, todayKey } from "./date";
-import { flowCategories, flowProgress, flowProgressInCategory, snapshotForDay } from "./flowService";
+import { flowCategories, flowProgress, flowProgressInCategory, is1HrWorkFlow, snapshotForDay } from "./flowService";
 
 /** 250 Everyday achievements — earned from step ticks, tab wins, streaks, consistency, grades, and setup. */
 export const FLOW_ACHIEVEMENTS = [
@@ -250,12 +250,12 @@ export const FLOW_ACHIEVEMENTS = [
   { id: "reports-180", title: "Half-year archive", hint: "180 daily reports saved" },
 
   // --- Category 9: Flow Setup, Structure & Mastery [20 items] ---
-  { id: "everyday-on", title: "Everyday on", hint: "Have an Everyday flow" },
+  { id: "fresh-new-start", title: "Fresh new start", hint: "Reset your workspace for a clean beginning" },
+  { id: "everyday-on", title: "Everyday on", hint: "Complete your first step in an Everyday habit flow" },
   { id: "two-flows", title: "Double life", hint: "Run two Everyday flows" },
   { id: "three-flows", title: "Triple track", hint: "Run three Everyday flows" },
   { id: "four-flows", title: "Quad engine", hint: "Run four Everyday flows" },
   { id: "five-flows", title: "Pentagon system", hint: "Run five Everyday flows" },
-  { id: "one-tab", title: "Single focus", hint: "Have a tab on an Everyday flow" },
   { id: "two-tabs", title: "Split focus", hint: "Keep two tabs on an Everyday flow" },
   { id: "three-tabs", title: "Triple tab", hint: "Keep 3 tabs on an Everyday flow" },
   { id: "four-tabs", title: "Quad tab", hint: "Keep 4 tabs on an Everyday flow" },
@@ -432,27 +432,39 @@ export function mostReliableCategory(flow) {
   return best;
 }
 
-export function evaluateUnlockedIds(flows, shieldDates = []) {
-  const list = everydayFlows(flows);
+export function evaluateUnlockedIds(flows, shieldDates = [], options = {}) {
+  const safeShieldDates = Array.isArray(shieldDates) ? shieldDates : [];
   const unlocked = new Set();
+  if (options?.freshStartUnlocked) {
+    unlocked.add("fresh-new-start");
+  }
+
+  const list = everydayFlows(flows);
   if (!list.length) return unlocked;
 
   // --- Category 9: Flow Setup & Structure ---
-  unlocked.add("everyday-on");
-  if (list.length >= 2) unlocked.add("two-flows");
-  if (list.length >= 3) unlocked.add("three-flows");
-  if (list.length >= 4) unlocked.add("four-flows");
-  if (list.length >= 5) unlocked.add("five-flows");
+  // Exclude 1-Hr Work focus flow and empty flows so setup badges never unlock prematurely on wipe/creation.
+  const habitFlows = list.filter((f) => !is1HrWorkFlow(f));
+  const activeHabitFlows = habitFlows.filter(
+    (f) => (f.steps || []).length > 0 || (f.reports || []).length > 0
+  );
+  const hasHabitProgress = activeHabitFlows.some(
+    (f) => totalDoneSteps([f]) > 0 || (f.reports || []).length > 0
+  );
+  if (hasHabitProgress) unlocked.add("everyday-on");
+  if (activeHabitFlows.length >= 2) unlocked.add("two-flows");
+  if (activeHabitFlows.length >= 3) unlocked.add("three-flows");
+  if (activeHabitFlows.length >= 4) unlocked.add("four-flows");
+  if (activeHabitFlows.length >= 5) unlocked.add("five-flows");
 
-  const maxTabs = Math.max(0, ...list.map((f) => flowCategories(f).length));
-  if (maxTabs >= 1) unlocked.add("one-tab");
+  const maxTabs = Math.max(0, ...activeHabitFlows.map((f) => flowCategories(f).length));
   if (maxTabs >= 2) unlocked.add("two-tabs");
   if (maxTabs >= 3) unlocked.add("three-tabs");
   if (maxTabs >= 4) unlocked.add("four-tabs");
   if (maxTabs >= 5) unlocked.add("five-tabs");
   if (maxTabs >= 6) unlocked.add("rainbow");
 
-  const maxStepsInAFlow = Math.max(0, ...list.map((f) => (f.steps || []).length));
+  const maxStepsInAFlow = Math.max(0, ...habitFlows.map((f) => (f.steps || []).length));
   if (maxStepsInAFlow >= 5) unlocked.add("flow-steps-5");
   if (maxStepsInAFlow >= 10) unlocked.add("flow-steps-10");
 
@@ -528,7 +540,7 @@ export function evaluateUnlockedIds(flows, shieldDates = []) {
   });
 
   // --- Category 4: Consecutive Day Streaks ---
-  const anyStreak = streakDays(list, anyWinOnDay, shieldDates);
+  const anyStreak = streakDays(list, anyWinOnDay, safeShieldDates);
   const streakThresholds = [
     [2, "streak-2"], [3, "win-streak-3"], [4, "streak-4"], [5, "streak-5"], [6, "streak-6"],
     [7, "win-streak-7"], [8, "streak-8"], [9, "streak-9"], [10, "streak-10"], [12, "streak-12"],
@@ -686,8 +698,8 @@ export function mergeAchievementRecords(existing, unlockedIds) {
   return FLOW_ACHIEVEMENTS.map((def) => map[def.id]).filter(Boolean);
 }
 
-export function applyAchievementsToFlows(flows) {
-  const ids = evaluateUnlockedIds(flows);
+export function applyAchievementsToFlows(flows, shieldDates = [], options = {}) {
+  const ids = evaluateUnlockedIds(flows, shieldDates, options);
   return (flows || []).map((f) => {
     if (f.repeat !== "daily") return f;
     const achievements = mergeAchievementRecords(f.achievements, ids);

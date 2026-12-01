@@ -251,6 +251,7 @@ export const useTaskStore = create(
       followFlows: [], // { id, name, color, steps[], createdAt }
       activeWorkspaceId: DEFAULT_WORKSPACE_ID,
       dataClearedAt: BASELINE_CLEARED_AT,
+      freshStartUnlocked: false,
       members: [], // { id, name, username, photoURL }
       persona: [], // selected trait ids from lib/persona.js
       soundEnabled: true,
@@ -484,10 +485,11 @@ export const useTaskStore = create(
       setFocusHistory: (focusHistory) =>
         set({ focusHistory: Array.isArray(focusHistory) ? focusHistory : [] }),
 
-      applyRemoteDataClear: (clearedAt) => {
+      applyRemoteDataClear: (clearedAt, freshStartUnlocked = true) => {
         const at = Math.max(Number(clearedAt) || 0, BASELINE_CLEARED_AT);
         set({
           dataClearedAt: at,
+          freshStartUnlocked: Boolean(freshStartUnlocked),
           tasks: [],
           quickTasks: [],
           quickWorkspaces: [makeDefaultWorkspace()],
@@ -980,7 +982,11 @@ export const useTaskStore = create(
             if (result.changed) changedIds.add(result.flow.id);
             return result.flow;
           });
-          const withBadges = applyAchievementsToFlows(rolled);
+          const withBadges = applyAchievementsToFlows(
+            rolled,
+            get().getStreakShields?.()?.usedDates || [],
+            { freshStartUnlocked: Boolean(get().freshStartUnlocked) }
+          );
           withBadges.forEach((f, i) => {
             if (f !== rolled[i]) changedIds.add(f.id);
           });
@@ -1266,7 +1272,9 @@ export const useTaskStore = create(
         }));
         if (next) {
           const all = applyAchievementsToFlows(
-            (useTaskStore.getState().followFlows || []).map((f) => (f.id === next.id ? next : f))
+            (useTaskStore.getState().followFlows || []).map((f) => (f.id === next.id ? next : f)),
+            get().getStreakShields?.()?.usedDates || [],
+            { freshStartUnlocked: Boolean(get().freshStartUnlocked) }
           );
           next = all.find((f) => f.id === next.id) || next;
           set((s) => ({
@@ -1472,6 +1480,7 @@ export const useTaskStore = create(
             mode: "oneHour",
           },
           dataClearedAt: clearedAt,
+          freshStartUnlocked: true,
         };
         set(wipe);
 
@@ -1816,6 +1825,7 @@ export const useTaskStore = create(
         // ── Sync metadata ─────────────────────────────────────────────────────
         // dataClearedAt is needed immediately on boot before Firestore responds
         dataClearedAt: state.dataClearedAt || 0,
+        freshStartUnlocked: Boolean(state.freshStartUnlocked),
 
         // ── Google Tasks auth tokens (not stored in Firestore) ────────────────
         googleTasksConnected: Boolean(state.googleTasksConnected),
@@ -1884,6 +1894,7 @@ export const useTaskStore = create(
           ...current,
           ...safe,
           dataClearedAt: effectiveDataClearedAt,
+          freshStartUnlocked: Boolean(safe.freshStartUnlocked || effectiveDataClearedAt > BASELINE_CLEARED_AT),
           focusTimer: restoredFocusTimer,
           // Always start with empty arrays — Firestore listeners will populate them
           tasks: [],

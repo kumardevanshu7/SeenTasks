@@ -81,11 +81,16 @@ export function useQuickTasksSync() {
         if (!active) return;
         clearedAt = Math.max(remote.dataClearedAt || 0, BASELINE_CLEARED_AT);
         const localCleared = useTaskStore.getState().dataClearedAt || 0;
+        const remoteFreshStart = Boolean(remote.freshStartUnlocked);
+        const localFreshStart = Boolean(useTaskStore.getState().freshStartUnlocked);
 
         if (clearedAt > localCleared) {
-          useTaskStore.getState().applyRemoteDataClear(clearedAt);
-        } else if (clearedAt > 0 && clearedAt !== localCleared) {
-          useTaskStore.setState({ dataClearedAt: clearedAt });
+          useTaskStore.getState().applyRemoteDataClear(clearedAt, remoteFreshStart);
+        } else {
+          const patch = {};
+          if (clearedAt > 0 && clearedAt !== localCleared) patch.dataClearedAt = clearedAt;
+          if (remoteFreshStart && !localFreshStart) patch.freshStartUnlocked = true;
+          if (Object.keys(patch).length > 0) useTaskStore.setState(patch);
         }
 
         const legacy = readLegacyLocalQuickTasks().filter((t) =>

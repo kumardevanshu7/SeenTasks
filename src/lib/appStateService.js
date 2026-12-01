@@ -13,16 +13,23 @@ function appStateRef(uid) {
 }
 
 export async function loadAppState(uid) {
-  if (!uid) return { dataClearedAt: BASELINE_CLEARED_AT };
+  if (!uid) return { dataClearedAt: BASELINE_CLEARED_AT, freshStartUnlocked: false };
   try {
     const snap = await getDoc(appStateRef(uid));
-    if (!snap.exists()) return { dataClearedAt: BASELINE_CLEARED_AT };
+    if (!snap.exists()) return { dataClearedAt: BASELINE_CLEARED_AT, freshStartUnlocked: false };
     const data = snap.data() || {};
     const remote = Number(data.dataClearedAt) || 0;
-    return { dataClearedAt: Math.max(remote, BASELINE_CLEARED_AT) };
+    const freshStartUnlocked =
+      typeof data.freshStartUnlocked === "boolean"
+        ? data.freshStartUnlocked
+        : remote > BASELINE_CLEARED_AT;
+    return {
+      dataClearedAt: Math.max(remote, BASELINE_CLEARED_AT),
+      freshStartUnlocked,
+    };
   } catch (err) {
     console.warn("Failed to load appState:", err);
-    return { dataClearedAt: BASELINE_CLEARED_AT };
+    return { dataClearedAt: BASELINE_CLEARED_AT, freshStartUnlocked: false };
   }
 }
 
@@ -34,6 +41,7 @@ export async function markAppDataCleared(uid, clearedAt = Date.now()) {
     appStateRef(uid),
     {
       dataClearedAt: at,
+      freshStartUnlocked: true,
       updatedAt: serverTimestamp(),
     },
     { merge: true }
