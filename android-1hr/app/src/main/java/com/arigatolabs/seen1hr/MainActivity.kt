@@ -241,8 +241,14 @@ class MainActivity : ComponentActivity() {
                         m.contains("unexpected end of stream")
                 }
 
-                suspend fun syncAllFromCloud(currentSession: PairedSession, verifyHash: Boolean = true) {
-                    isSyncing = true
+                suspend fun syncAllFromCloud(
+                    currentSession: PairedSession,
+                    verifyHash: Boolean = true,
+                    silent: Boolean = false,
+                ) {
+                    if (!silent) {
+                        isSyncing = true
+                    }
                     syncError = null
 
                     val retryDelaysMs = longArrayOf(0L, 1_100L, 2_000L)
@@ -334,21 +340,27 @@ class MainActivity : ComponentActivity() {
                 suspend fun pushFlowToCloud(updated: OneHourFlow) {
                     val activeSession = session ?: return
                     flow = updated
-                    isSyncing = true
                     val idToken = authManager.getValidIdToken(activeSession).getOrElse { err ->
-                        isSyncing = false
-                        syncError = "Saved locally; retry sync: ${err.message}"
+                        if (isTransientNetworkMessage(err.message)) {
+                            isOfflineWaiting = true
+                        } else {
+                            syncError = "Saved locally; retry sync: ${err.message}"
+                        }
                         return
                     }
                     repository.saveOneHourStepsAndBank(activeSession, idToken, updated)
                         .onSuccess {
                             syncError = null
+                            isOfflineWaiting = false
                             lastSyncedLabel = "Synced"
                         }
                         .onFailure { err ->
-                            syncError = err.message ?: "Could not save task"
+                            if (isTransientNetworkMessage(err.message)) {
+                                isOfflineWaiting = true
+                            } else {
+                                syncError = err.message ?: "Could not save task"
+                            }
                         }
-                    isSyncing = false
                 }
 
                 suspend fun completeAndLogFocusSession(markStepDone: Boolean) {
@@ -425,25 +437,27 @@ class MainActivity : ComponentActivity() {
                     checkOtaUpdate(userInitiated = false)
                 }
 
-                // Fast live polling (every 3s for tasks + timer; verifies QR hash every ~15s)
+                // Fast silent background polling (every 3s for tasks + timer; verifies QR hash every ~15s)
                 LaunchedEffect(session?.uid, session?.hashDigest) {
                     val active = session ?: return@LaunchedEffect
                     var tickCount = 0
-                    syncAllFromCloud(active, verifyHash = true)
+                    syncAllFromCloud(active, verifyHash = true, silent = (flow != null))
                     while (true) {
                         delay(3_000L)
                         tickCount += 1
-                        syncAllFromCloud(active, verifyHash = (tickCount % 5 == 0))
+                        syncAllFromCloud(active, verifyHash = (tickCount % 5 == 0), silent = true)
                     }
                 }
 
-                // Resume lifecycle: re-sync cloud state AND resume pending OTA install after permission grant
+                // Resume lifecycle: silent cloud sync AND resume pending OTA install after permission grant
                 DisposableEffect(lifecycleOwner, session?.uid, session?.hashDigest) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
                             val active = session
                             if (active != null) {
-                                scope.launch { syncAllFromCloud(active, verifyHash = true) }
+                                scope.launch {
+                                    syncAllFromCloud(active, verifyHash = true, silent = (flow != null))
+                                }
                             }
                             val pending = pendingInstallApk
                             if (pending != null && otaManager.canInstallPackages(applicationContext)) {

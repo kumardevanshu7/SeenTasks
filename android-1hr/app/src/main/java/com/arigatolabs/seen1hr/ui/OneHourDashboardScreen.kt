@@ -251,19 +251,6 @@ fun OneHourDashboardScreen(
             }
         }
 
-        if (showSyncingState) {
-            item {
-                LinearProgressIndicator(
-                    color = SeenColors.Primary,
-                    trackColor = SeenColors.Hairline,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                )
-            }
-        }
-
         if (!syncError.isNullOrBlank()) {
             item {
                 Surface(
