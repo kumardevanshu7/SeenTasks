@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "1.4.0",
+  "versionCode": 8,
+  "versionName": "1.4.1",
   "apkUrl": "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/seen-1hr.apk",
-  "notes": "Extended Mode ON indicator on active tasks, dedicated Date-wise Logs & Focus Analytics tabs, and instant 0ms single-tap add/delete sync lock",
-  "updatedAt": "2026-12-01T18:24:00Z"
+  "notes": "Fixed extended timer countdown ring progress, minimal deduplicated Logs timeline, and seen-tasks.vercel.app main site URL",
+  "updatedAt": "2026-12-01T19:59:00Z"
 }

@@ -67,8 +67,12 @@ class AuthPairingManager(context: Context) {
             apiKey = apiKey,
             projectId = projectId,
             siteUrl = prefs.getString("siteUrl", null)
-                ?.takeIf { it.isNotBlank() && it != "https://seentasks.vercel.app" }
-                ?: "https://seen-task.vercel.app",
+                ?.takeIf {
+                    it.isNotBlank() &&
+                        it != "https://seentasks.vercel.app" &&
+                        it != "https://seen-task.vercel.app"
+                }
+                ?: "https://seen-tasks.vercel.app",
         )
     }
 
@@ -139,11 +143,12 @@ class AuthPairingManager(context: Context) {
             val rawSiteUrl = obj.optString("s").ifBlank { obj.optString("siteUrl") }.trim()
             val siteUrl = if (
                 (rawSiteUrl.startsWith("https://") || rawSiteUrl.startsWith("http://")) &&
-                rawSiteUrl != "https://seentasks.vercel.app"
+                rawSiteUrl != "https://seentasks.vercel.app" &&
+                rawSiteUrl != "https://seen-task.vercel.app"
             ) {
                 rawSiteUrl
             } else {
-                "https://seen-task.vercel.app"
+                "https://seen-tasks.vercel.app"
             }
 
             if (uid.isEmpty() || hash.isEmpty() || rt.isEmpty() || apiKey.isEmpty() || projectId.isEmpty()) {

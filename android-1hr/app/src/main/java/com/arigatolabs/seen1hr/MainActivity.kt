@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val nextRunning = remote.running && computedLeft > 0
-                    val nextCompleted = remote.autoCompleted || (remote.running && computedLeft <= 0)
+                    val nextCompleted = !nextRunning && (computedLeft <= 0 || remote.autoCompleted)
                     val nextPausedFlag = !nextRunning && !nextCompleted &&
                         (remote.active || (remote.taskId != null && computedLeft < remote.durationSeconds))
 

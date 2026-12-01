@@ -119,4 +119,4 @@ fun ArigatoFooterCard(
     }
 }
 
-const val DEFAULT_MAIN_SITE_URL = "https://seen-task.vercel.app"
+const val DEFAULT_MAIN_SITE_URL = "https://seen-tasks.vercel.app"

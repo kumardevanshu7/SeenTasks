@@ -70,15 +70,29 @@ fun TimerDialCard(
     onExtendMinutes: (Int) -> Unit,
     onCompleteAndLog: () -> Unit,
 ) {
-    val isFinished = timer.completed || timer.secondsLeft <= 0
-    val totalPlannedSec = ((timer.durationMinutes + timer.extendedMinutes) * 60).coerceAtLeast(60)
+    val isFinished = !timer.running && (timer.completed || timer.secondsLeft <= 0)
+    val arcDenominatorSec = if (
+        timer.extendedMinutes > 0 &&
+        timer.secondsLeft > 0 &&
+        timer.secondsLeft <= timer.extendedMinutes * 60
+    ) {
+        (timer.extendedMinutes * 60).coerceAtLeast(60)
+    } else {
+        ((timer.durationMinutes + timer.extendedMinutes) * 60).coerceAtLeast(60)
+    }
     val fraction = when {
         isFinished -> 0f
-        timer.running || timer.paused -> (timer.secondsLeft.toFloat() / totalPlannedSec.toFloat()).coerceIn(0f, 1f)
+        timer.running || timer.paused -> (timer.secondsLeft.toFloat() / arcDenominatorSec.toFloat()).coerceIn(0f, 1f)
         else -> (timer.durationMinutes.coerceIn(5, 60).toFloat() / 60f).coerceIn(0.02f, 1f)
     }
     // Always allow dialing when paused/idle or finished (00:00) so user can set extra/custom time anytime
     val canDial = !timer.running
+    val isExtendedRunning = timer.running && timer.extendedMinutes > 0
+    val arcColor = when {
+        isFinished -> SeenColors.Success
+        isExtendedRunning -> Color(0xFFD97706)
+        else -> SeenColors.Primary
+    }
 
     Surface(
         color = SeenColors.SurfaceSoft,
@@ -192,7 +206,7 @@ fun TimerDialCard(
 
                     val sweep = if (isFinished) 360f else (fraction * 360f).coerceIn(4f, 360f)
                     drawArc(
-                        color = if (isFinished) SeenColors.Success else SeenColors.Primary,
+                        color = arcColor,
                         startAngle = -90f,
                         sweepAngle = sweep,
                         useCenter = false,

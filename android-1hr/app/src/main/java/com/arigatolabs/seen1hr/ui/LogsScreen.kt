@@ -2,6 +2,7 @@ package com.arigatolabs.seen1hr.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,44 +42,58 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arigatolabs.seen1hr.data.FocusSessionRecord
 import com.arigatolabs.seen1hr.data.OneHourFlow
-import com.arigatolabs.seen1hr.data.OneHourStep
 import com.arigatolabs.seen1hr.data.PairedSession
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private data class DayLogGroup(
+private data class UnifiedLogEntry(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val durationLabel: String?,
+    val isExtended: Boolean,
+    val sortTimestamp: String,
+)
+
+private data class MinimalDayLogGroup(
     val dateKey: String,
     val displayLabel: String,
-    val sessions: List<FocusSessionRecord>,
-    val completedSteps: List<OneHourStep>,
+    val entries: List<UnifiedLogEntry>,
     val totalMinutes: Int,
 )
 
-private fun formatDateLabel(dateKey: String, todayKey: String): String {
-    if (dateKey == todayKey) return "Today · $dateKey"
+private fun formatMinimalDateLabel(dateKey: String, todayKey: String): String {
+    if (dateKey == todayKey) return "Today"
     return try {
         val d = LocalDate.parse(dateKey)
         val today = LocalDate.parse(todayKey)
         if (d == today.minusDays(1)) {
-            "Yesterday · $dateKey"
+            "Yesterday"
         } else {
-            d.format(DateTimeFormatter.ofPattern("EEE, MMM d · yyyy"))
+            d.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
         }
     } catch (_: Exception) {
         dateKey
     }
 }
 
-private fun formatClockFromIso(iso: String?): String {
+private fun formatMinimalClock(iso: String?): String {
     if (iso.isNullOrBlank()) return ""
     return try {
-        val zdt = Instant.parse(iso).atZone(ZoneId.systemDefault())
-        zdt.format(DateTimeFormatter.ofPattern("hh:mm a"))
+        Instant.parse(iso).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("h:mm a"))
     } catch (_: Exception) {
         ""
     }
+}
+
+private fun formatMinutesCompact(mins: Int): String {
+    if (mins < 60) return "${mins}m"
+    val h = mins / 60
+    val m = mins % 60
+    return if (m == 0) "${h}h" else "${h}h ${m}m"
 }
 
 @Composable
@@ -110,21 +123,64 @@ fun LogsScreen(
             val daySessions = (sessionsByDay[dKey] ?: emptyList())
                 .sortedByDescending { it.completedAt }
             val daySteps = doneStepsByDay[dKey] ?: emptyList()
-            val mins = daySessions.sumOf { it.totalMinutes }
-            DayLogGroup(
+
+            val coveredTaskIds = daySessions.mapNotNull { it.taskId }.toSet()
+            val coveredTitles = daySessions.map { it.taskTitle.trim().lowercase() }.toSet()
+
+            val sessionEntries = daySessions.map { sess ->
+                val clock = formatMinimalClock(sess.completedAt)
+                val meta = buildString {
+                    if (clock.isNotBlank()) append(clock)
+                    if (sess.extendedMinutes > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append("+${sess.extendedMinutes}m ext")
+                    }
+                }
+                UnifiedLogEntry(
+                    id = "s_${sess.id}",
+                    title = sess.taskTitle,
+                    subtitle = meta.ifBlank { "Timed session" },
+                    durationLabel = "${sess.totalMinutes}m",
+                    isExtended = sess.extendedMinutes > 0,
+                    sortTimestamp = sess.completedAt,
+                )
+            }
+
+            // Include manually checked tasks on this date without duplicating timed ones
+            val manualEntries = daySteps
+                .filter { st ->
+                    st.id !in coveredTaskIds && st.title.trim().lowercase() !in coveredTitles
+                }
+                .map { st ->
+                    val clock = formatMinimalClock(st.completedAt)
+                    UnifiedLogEntry(
+                        id = "t_${st.id}",
+                        title = st.title,
+                        subtitle = if (clock.isNotBlank()) "$clock · Completed" else "Completed",
+                        durationLabel = null,
+                        isExtended = false,
+                        sortTimestamp = st.completedAt ?: "",
+                    )
+                }
+
+            val combined = (sessionEntries + manualEntries)
+                .sortedByDescending { it.sortTimestamp }
+
+            MinimalDayLogGroup(
                 dateKey = dKey,
-                displayLabel = formatDateLabel(dKey, todayKey),
-                sessions = daySessions,
-                completedSteps = daySteps,
-                totalMinutes = mins,
+                displayLabel = formatMinimalDateLabel(dKey, todayKey),
+                entries = combined,
+                totalMinutes = daySessions.sumOf { it.totalMinutes },
             )
-        }
+        }.filter { it.entries.isNotEmpty() }
     }
 
     val visibleGroups = remember(dayGroups, selectedDateFilter) {
         if (selectedDateFilter == null) dayGroups
         else dayGroups.filter { it.dateKey == selectedDateFilter }
     }
+
+    val totalFocusMins = remember(dayGroups) { dayGroups.sumOf { it.totalMinutes } }
 
     LazyColumn(
         modifier = Modifier
@@ -134,60 +190,46 @@ fun LogsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "ACTIVITY & FOCUS HISTORY",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    color = SeenColors.Muted,
-                )
-                Text(
-                    text = "1-Hr Work Logs",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = FontFamily.Serif,
-                    color = SeenColors.Ink,
-                )
-                Text(
-                    text = "Date-wise breakdown of completed 1-hour tasks and timed focus sessions.",
-                    fontSize = 12.sp,
-                    color = SeenColors.Muted,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column {
+                    Text(
+                        text = "Logs",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Serif,
+                        color = SeenColors.Ink,
+                    )
+                    Text(
+                        text = if (dayGroups.isEmpty()) "No history yet" else "${dayGroups.size} day(s) · ${formatMinutesCompact(totalFocusMins)} focused",
+                        fontSize = 12.sp,
+                        color = SeenColors.Muted,
+                    )
+                }
             }
         }
 
-        if (dayGroups.isNotEmpty()) {
+        if (dayGroups.size > 1) {
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
-                        FilterChip(
+                        MinimalDateChip(
+                            label = "All",
                             selected = selectedDateFilter == null,
                             onClick = { selectedDateFilter = null },
-                            label = { Text("All (${dayGroups.size}d)", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SeenColors.Ink,
-                                selectedLabelColor = SeenColors.Canvas,
-                            ),
                         )
                     }
                     items(dayGroups, key = { it.dateKey }) { group ->
-                        FilterChip(
+                        MinimalDateChip(
+                            label = if (group.dateKey == todayKey) "Today" else group.dateKey.drop(5),
                             selected = selectedDateFilter == group.dateKey,
                             onClick = {
                                 selectedDateFilter =
                                     if (selectedDateFilter == group.dateKey) null else group.dateKey
                             },
-                            label = {
-                                Text(
-                                    text = if (group.dateKey == todayKey) "Today" else group.dateKey.drop(5),
-                                    fontSize = 12.sp,
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SeenColors.Primary,
-                                selectedLabelColor = Color.White,
-                            ),
                         )
                     }
                 }
@@ -199,42 +241,37 @@ fun LogsScreen(
                 Surface(
                     color = SeenColors.SurfaceSoft,
                     border = BorderStroke(1.dp, SeenColors.Hairline),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(22.dp),
+                        modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.History,
                             contentDescription = null,
                             tint = SeenColors.Muted,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                         Text(
-                            text = "No completed logs yet",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "No completed tasks logged yet",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
                             color = SeenColors.Ink,
-                        )
-                        Text(
-                            text = "Finish a 1-hour timer or tick off a task — every date's record stays organized here.",
-                            fontSize = 12.sp,
-                            color = SeenColors.Muted,
                         )
                     }
                 }
             }
         } else {
             items(visibleGroups, key = { it.dateKey }) { group ->
-                DayLogCard(group = group)
+                MinimalDayCard(group = group)
             }
         }
 
         item {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             ArigatoFooterCard(siteUrl = session.siteUrl)
             Spacer(modifier = Modifier.height(6.dp))
         }
@@ -242,170 +279,135 @@ fun LogsScreen(
 }
 
 @Composable
-private fun DayLogCard(group: DayLogGroup) {
+private fun MinimalDateChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (selected) SeenColors.Ink else SeenColors.SurfaceSoft,
+        border = BorderStroke(1.dp, if (selected) SeenColors.Ink else SeenColors.Hairline),
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (selected) SeenColors.Canvas else SeenColors.Body,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun MinimalDayCard(group: MinimalDayLogGroup) {
     Surface(
         color = SeenColors.SurfaceSoft,
         border = BorderStroke(1.dp, SeenColors.Hairline),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Column(modifier = Modifier.padding(vertical = 12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = group.displayLabel,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SeenColors.Ink,
+                    )
+                    Text(
+                        text = group.dateKey,
+                        fontSize = 11.sp,
+                        color = SeenColors.Muted,
+                    )
+                }
                 Text(
-                    text = group.displayLabel,
-                    fontSize = 14.sp,
+                    text = if (group.totalMinutes > 0) {
+                        "${group.entries.size} · ${formatMinutesCompact(group.totalMinutes)}"
+                    } else {
+                        "${group.entries.size} done"
+                    },
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = SeenColors.Ink,
+                    color = SeenColors.PrimaryActive,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (group.completedSteps.isNotEmpty()) {
-                        Surface(
-                            color = SeenColors.SuccessBg,
-                            shape = RoundedCornerShape(999.dp),
-                        ) {
-                            Text(
-                                text = "${group.completedSteps.size} done",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SeenColors.SuccessText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                    if (group.totalMinutes > 0) {
-                        Surface(
-                            color = SeenColors.SurfaceCard,
-                            shape = RoundedCornerShape(999.dp),
-                        ) {
-                            Text(
-                                text = "${group.totalMinutes} min",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SeenColors.Ink,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                }
             }
 
-            if (group.sessions.isNotEmpty()) {
-                Text(
-                    text = "TIMED SESSIONS (${group.sessions.size})",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = SeenColors.Muted,
-                )
-                group.sessions.forEach { sess ->
-                    Surface(
-                        color = SeenColors.Canvas,
-                        border = BorderStroke(1.dp, SeenColors.Hairline),
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFFEFE7)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = SeenColors.PrimaryActive,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = sess.taskTitle,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = SeenColors.Ink,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val timeStr = formatClockFromIso(sess.completedAt)
-                                Text(
-                                    text = buildString {
-                                        append("${sess.durationMinutes}m base")
-                                        if (sess.extendedMinutes > 0) append(" + ${sess.extendedMinutes}m ext")
-                                        if (timeStr.isNotBlank()) append(" · $timeStr")
-                                    },
-                                    fontSize = 11.sp,
-                                    color = SeenColors.Muted,
-                                )
-                            }
-                            Surface(
-                                color = SeenColors.SurfaceCard,
-                                shape = RoundedCornerShape(999.dp),
-                            ) {
-                                Text(
-                                    text = "${sess.totalMinutes}m",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SeenColors.Ink,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = SeenColors.Hairline, thickness = 1.dp)
 
-            if (group.completedSteps.isNotEmpty()) {
-                Text(
-                    text = "TASKS TICKED DONE (${group.completedSteps.size})",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = SeenColors.Muted,
-                )
-                group.completedSteps.forEach { step ->
-                    Row(
+            group.entries.forEachIndexed { idx, entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(SeenColors.SuccessBg),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = Icons.Rounded.Check,
                             contentDescription = null,
-                            tint = SeenColors.Success,
-                            modifier = Modifier.size(16.dp),
+                            tint = SeenColors.SuccessText,
+                            modifier = Modifier.size(13.dp),
                         )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = step.title,
+                            text = entry.title,
                             fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
                             color = SeenColors.Ink,
-                            modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val doneTime = formatClockFromIso(step.completedAt)
-                        if (doneTime.isNotBlank()) {
+                        Text(
+                            text = entry.subtitle,
+                            fontSize = 11.sp,
+                            color = if (entry.isExtended) Color(0xFFB45309) else SeenColors.Muted,
+                        )
+                    }
+
+                    if (entry.durationLabel != null) {
+                        Surface(
+                            color = if (entry.isExtended) Color(0xFFFFEDD5) else SeenColors.Canvas,
+                            border = BorderStroke(1.dp, SeenColors.Hairline),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
                             Text(
-                                text = doneTime,
+                                text = entry.durationLabel,
                                 fontSize = 11.sp,
-                                color = SeenColors.Muted,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (entry.isExtended) Color(0xFF9A3412) else SeenColors.Ink,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
                     }
+                }
+                if (idx < group.entries.lastIndex) {
+                    HorizontalDivider(
+                        color = SeenColors.Hairline.copy(alpha = 0.7f),
+                        thickness = 1.dp,
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
                 }
             }
         }
