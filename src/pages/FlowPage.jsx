@@ -638,6 +638,7 @@ export default function FlowPage() {
       taskTitle: step.title,
       flowId: flow.id,
       secondsLeft: 60 * 60,
+      durationSeconds: 60 * 60,
       mode: "oneHour",
       running: true,
       sessionId: null,

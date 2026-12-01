@@ -1,21 +1,53 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, Coffee, Flame, Maximize2, Minimize2, Pause, Play, RotateCcw, SkipForward, Sparkles, Timer, X, Zap } from "lucide-react";
+import {
+  CheckCircle2,
+  Coffee,
+  Flame,
+  Headphones,
+  Minimize2,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Timer,
+  VolumeX,
+  X,
+  Zap,
+} from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
-import { playChimeSound, triggerConfetti } from "../lib/audioConfetti";
+import {
+  playChimeSound,
+  playDialTickSound,
+  startAmbientFocusNoise,
+  stopAmbientFocusNoise,
+  triggerConfetti,
+} from "../lib/audioConfetti";
 import { todayKey } from "../lib/date";
 
 const MODES = [
-  { id: "focus", label: "Focus (25m)", seconds: 25 * 60, icon: Flame, color: "#fecaca", ink: "#991b1b" },
+  { id: "focus", label: "Focus", seconds: 25 * 60, icon: Flame, color: "#fecaca", ink: "#991b1b" },
   { id: "oneHour", label: "1 Hr Work", seconds: 60 * 60, icon: Timer, color: "#fed7aa", ink: "#9a3412" },
   { id: "shortBreak", label: "Short break", seconds: 5 * 60, icon: Coffee, color: "#bbf7d0", ink: "#166534" },
   { id: "longBreak", label: "Long break", seconds: 15 * 60, icon: Sparkles, color: "#bae6fd", ink: "#075985" },
 ];
 
+const DIAL_PRESETS = [5, 10, 15, 25, 45, 60, 90];
 const EXTEND_OPTIONS = [10, 20, 30, 40, 50];
+const MIN_DIAL_MINS = 1;
+const MAX_DIAL_MINS = 120;
 
 const MOTIVATION_QUOTE = "Small daily improvements over time lead to stunning results.";
 const MOTIVATION_AUTHOR = "Robin Sharma";
+
+function formatClockEta(secondsAhead) {
+  if (!Number.isFinite(secondsAhead) || secondsAhead <= 0) return null;
+  const target = new Date(Date.now() + secondsAhead * 1000);
+  return target.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
 
 function MotivationToast({ onClose }) {
   return (
@@ -60,18 +92,38 @@ export default function FocusTimerModal({ open, onClose }) {
   const [minimized, setMinimized] = useState(false);
   const [hasExtended, setHasExtended] = useState(false);
   const [showMotivation, setShowMotivation] = useState(false);
+  const [ambientOn, setAmbientOn] = useState(false);
+  const [isDraggingDial, setIsDraggingDial] = useState(false);
+
+  const svgRef = useRef(null);
+  const dragRef = useRef({
+    active: false,
+    lastDeg: 0,
+    accDeg: 150,
+    lastMins: 25,
+  });
 
   const currentMode = MODES.find((m) => m.id === focusTimer.mode) || MODES[0];
-  const totalSeconds = currentMode.seconds;
-  const progressPct = Math.max(0, Math.min(100, ((totalSeconds - focusTimer.secondsLeft) / totalSeconds) * 100));
+  const totalSeconds =
+    Number(focusTimer.durationSeconds) > 0
+      ? Number(focusTimer.durationSeconds)
+      : currentMode.seconds;
+  const totalMinutes = Math.max(1, Math.round(totalSeconds / 60));
+  const currentMinsRounded = Math.max(
+    MIN_DIAL_MINS,
+    Math.min(MAX_DIAL_MINS, Math.round((focusTimer.secondsLeft || totalSeconds) / 60))
+  );
 
-  // Reset hasExtended when a new session starts
+  // Ambient brown-noise lifecycle tied to running state & toggle
   useEffect(() => {
-    if (focusTimer.running && focusTimer.secondsLeft === totalSeconds) {
-      setHasExtended(false);
-      setShowMotivation(false);
+    if (ambientOn && focusTimer.running && focusTimer.secondsLeft > 0) {
+      startAmbientFocusNoise();
+    } else {
+      stopAmbientFocusNoise();
     }
-  }, [focusTimer.running, focusTimer.secondsLeft, totalSeconds]);
+  }, [ambientOn, focusTimer.running, focusTimer.secondsLeft]);
+
+  useEffect(() => () => stopAmbientFocusNoise(), []);
 
   // Screen WakeLock to prevent screen timeout while timer is running
   useEffect(() => {
@@ -92,7 +144,12 @@ export default function FocusTimerModal({ open, onClose }) {
       const timer = useTaskStore.getState().focusTimer;
       if (!timer.running) return;
 
-      const targetEnd = timer.targetEndTime || (Date.now() + (timer.secondsLeft ?? totalSeconds) * 1000);
+      const baseDuration =
+        Number(timer.durationSeconds) > 0
+          ? Number(timer.durationSeconds)
+          : (MODES.find((m) => m.id === timer.mode)?.seconds || 1500);
+
+      const targetEnd = timer.targetEndTime || (Date.now() + (timer.secondsLeft ?? baseDuration) * 1000);
       const remaining = Math.max(0, Math.ceil((targetEnd - Date.now()) / 1000));
 
       if (remaining <= 0) {
@@ -103,7 +160,6 @@ export default function FocusTimerModal({ open, onClose }) {
         const curTimer = state.focusTimer || {};
         const { taskId, flowId, mode, taskTitle, sessionId, extendedMinutes } = curTimer;
 
-        // Auto-complete the linked step or task
         if (taskId) {
           if (flowId) {
             state.completeFlowStepDirect(flowId, taskId);
@@ -115,15 +171,18 @@ export default function FocusTimerModal({ open, onClose }) {
           }
         }
 
-        // Record focus session log
-        const curSessionId = sessionId || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
-        const durMin = Math.round(totalSeconds / 60);
+        const curSessionId =
+          sessionId ||
+          (typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : String(Date.now()));
+        const durMin = Math.max(1, Math.round(baseDuration / 60));
         state.recordFocusSession({
           id: curSessionId,
           taskId: taskId || null,
           taskTitle: taskTitle || (mode === "oneHour" ? "1 Hr Deep Work" : "Focus Session"),
           flowId: flowId || null,
-          mode: mode || "oneHour",
+          mode: mode || "focus",
           durationMinutes: durMin,
           extendedMinutes: extendedMinutes || 0,
           completedAt: new Date().toISOString(),
@@ -150,7 +209,7 @@ export default function FocusTimerModal({ open, onClose }) {
     document.addEventListener("visibilitychange", syncTime);
 
     let interval = null;
-    if (focusTimer.running && focusTimer.secondsLeft > 0) {
+    if (focusTimer.running) {
       interval = setInterval(syncTime, 500);
     }
 
@@ -159,7 +218,28 @@ export default function FocusTimerModal({ open, onClose }) {
       document.removeEventListener("visibilitychange", syncTime);
       if (interval) clearInterval(interval);
     };
-  }, [focusTimer.running, focusTimer.targetEndTime, setFocusTimer, soundEnabled, totalSeconds]);
+  }, [focusTimer.running, focusTimer.targetEndTime, setFocusTimer, soundEnabled]);
+
+  const applyDialMinutes = useCallback(
+    (nextMins, playClick = false) => {
+      const clamped = Math.max(MIN_DIAL_MINS, Math.min(MAX_DIAL_MINS, Math.round(nextMins)));
+      const nextSecs = clamped * 60;
+      setHasExtended(false);
+      setShowMotivation(false);
+      setFocusTimer((prev) => ({
+        ...prev,
+        durationSeconds: nextSecs,
+        secondsLeft: nextSecs,
+        running: false,
+        targetEndTime: null,
+        autoCompleted: false,
+      }));
+      if (playClick && soundEnabled) {
+        playDialTickSound();
+      }
+    },
+    [setFocusTimer, soundEnabled]
+  );
 
   function switchMode(modeId) {
     const target = MODES.find((m) => m.id === modeId) || MODES[0];
@@ -167,19 +247,29 @@ export default function FocusTimerModal({ open, onClose }) {
     setShowMotivation(false);
     setFocusTimer({
       mode: modeId,
+      durationSeconds: target.seconds,
       secondsLeft: target.seconds,
       running: false,
       targetEndTime: null,
+      autoCompleted: false,
     });
   }
 
   function togglePlay() {
     if (focusTimer.secondsLeft <= 0) {
+      setHasExtended(false);
+      setShowMotivation(false);
       setFocusTimer({
         secondsLeft: totalSeconds,
+        durationSeconds: totalSeconds,
         running: true,
+        autoCompleted: false,
       });
       return;
+    }
+    if (!focusTimer.running && focusTimer.secondsLeft === totalSeconds) {
+      setHasExtended(false);
+      setShowMotivation(false);
     }
     setFocusTimer((prev) => ({ ...prev, running: !prev.running }));
   }
@@ -188,9 +278,11 @@ export default function FocusTimerModal({ open, onClose }) {
     setHasExtended(false);
     setShowMotivation(false);
     setFocusTimer({
-      secondsLeft: currentMode.seconds,
+      secondsLeft: totalSeconds,
+      durationSeconds: totalSeconds,
       running: false,
       targetEndTime: null,
+      autoCompleted: false,
     });
   }
 
@@ -208,17 +300,165 @@ export default function FocusTimerModal({ open, onClose }) {
     extendFocusTimer(mins);
   }
 
+  // Dial SVG geometry
+  const size = 236;
+  const cx = size / 2;
+  const cy = size / 2;
+  const stroke = 12;
+  const r = 94;
+  const c = 2 * Math.PI * r;
+
+  const isAdjustMode = !focusTimer.running;
+  const activeDisplayMins =
+    focusTimer.secondsLeft <= 0
+      ? totalMinutes
+      : Math.max(1, Math.min(MAX_DIAL_MINS, Math.round(focusTimer.secondsLeft / 60)));
+
+  // Calculate visual arc progress & handle position
+  const isLapTwo = isAdjustMode && activeDisplayMins > 60;
+  const arcFraction = focusTimer.running
+    ? Math.max(0, Math.min(1, totalSeconds > 0 ? focusTimer.secondsLeft / totalSeconds : 0))
+    : focusTimer.secondsLeft <= 0
+    ? 1
+    : (activeDisplayMins > 60 ? activeDisplayMins - 60 : activeDisplayMins) / 60;
+  const dialAngleDeg = arcFraction * 360;
+
+  const offset = c - arcFraction * c;
+  const handleRad = ((dialAngleDeg - 90) * Math.PI) / 180;
+  const handleX = cx + r * Math.cos(handleRad);
+  const handleY = cy + r * Math.sin(handleRad);
+
+  const getPointerDegrees = (clientX, clientY) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return 0;
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const dx = clientX - centerX;
+    const dy = clientY - centerY;
+    const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
+    return deg;
+  };
+
+  function handleDialPointerDown(e) {
+    if (focusTimer.running) return;
+    if (e.button !== undefined && e.button !== 0) return;
+
+    const svgEl = svgRef.current;
+    if (!svgEl) return;
+    svgEl.setPointerCapture?.(e.pointerId);
+
+    const rect = svgEl.getBoundingClientRect();
+    const scaleX = size / rect.width;
+    const scaleY = size / rect.height;
+    const localX = (e.clientX - rect.left) * scaleX;
+    const localY = (e.clientY - rect.top) * scaleY;
+    const distFromCenter = Math.hypot(localX - cx, localY - cy);
+
+    // Ignore clicks in the middle digital display area so users can click buttons cleanly
+    if (distFromCenter < 56) return;
+
+    const deg = getPointerDegrees(e.clientX, e.clientY);
+    const distToHandle = Math.hypot(localX - handleX, localY - handleY);
+
+    let startMins;
+    let startAccDeg;
+    if (distToHandle <= 26) {
+      startMins = activeDisplayMins;
+      startAccDeg = startMins * 6;
+    } else {
+      startMins = deg < 5 ? 60 : Math.max(1, Math.min(60, Math.round(deg / 6)));
+      startAccDeg = startMins * 6;
+    }
+
+    dragRef.current = {
+      active: true,
+      lastDeg: deg,
+      accDeg: startAccDeg,
+      lastMins: startMins,
+    };
+    setIsDraggingDial(true);
+
+    if (distToHandle > 26 && startMins !== activeDisplayMins) {
+      applyDialMinutes(startMins, true);
+    }
+  }
+
+  function handleDialPointerMove(e) {
+    if (!dragRef.current.active || focusTimer.running) return;
+    const deg = getPointerDegrees(e.clientX, e.clientY);
+    let delta = deg - dragRef.current.lastDeg;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+
+    const nextAccDeg = Math.max(
+      MIN_DIAL_MINS * 6,
+      Math.min(MAX_DIAL_MINS * 6, dragRef.current.accDeg + delta)
+    );
+    dragRef.current.lastDeg = deg;
+    dragRef.current.accDeg = nextAccDeg;
+
+    const nextMins = Math.max(MIN_DIAL_MINS, Math.min(MAX_DIAL_MINS, Math.round(nextAccDeg / 6)));
+    if (nextMins !== dragRef.current.lastMins) {
+      dragRef.current.lastMins = nextMins;
+      applyDialMinutes(nextMins, true);
+    }
+  }
+
+  function handleDialPointerUp(e) {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    setIsDraggingDial(false);
+    svgRef.current?.releasePointerCapture?.(e.pointerId);
+  }
+
+  function handleDialKeyDown(e) {
+    if (focusTimer.running) return;
+    const step = e.shiftKey ? 5 : 1;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      e.preventDefault();
+      applyDialMinutes(currentMinsRounded + step, true);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      e.preventDefault();
+      applyDialMinutes(currentMinsRounded - step, true);
+    }
+  }
+
+  const tickMarks = useMemo(() => {
+    const arr = [];
+    for (let i = 0; i < 60; i += 1) {
+      const major = i % 5 === 0;
+      const angle = ((i * 6 - 90) * Math.PI) / 180;
+      const rIn = major ? 74 : 78;
+      const rOut = major ? 82 : 81;
+      arr.push({
+        i,
+        major,
+        x1: cx + rIn * Math.cos(angle),
+        y1: cy + rIn * Math.sin(angle),
+        x2: cx + rOut * Math.cos(angle),
+        y2: cy + rOut * Math.sin(angle),
+      });
+    }
+    return arr;
+  }, [cx, cy]);
+
   const mins = Math.floor(focusTimer.secondsLeft / 60);
   const secs = focusTimer.secondsLeft % 60;
   const formattedTime = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  const etaLabel = focusTimer.secondsLeft > 0 ? formatClockEta(focusTimer.secondsLeft) : null;
 
-  const hasActiveSession = Boolean(focusTimer.active || focusTimer.running || focusTimer.secondsLeft < totalSeconds);
+  const hasActiveSession = Boolean(
+    focusTimer.active || focusTimer.running || focusTimer.secondsLeft < totalSeconds
+  );
 
   function handleAbort() {
+    setAmbientOn(false);
     setFocusTimer({
       active: false,
       running: false,
       secondsLeft: totalSeconds,
+      targetEndTime: null,
+      autoCompleted: false,
     });
     setMinimized(false);
   }
@@ -263,7 +503,7 @@ export default function FocusTimerModal({ open, onClose }) {
                   type="button"
                   className="focus-mini-ext-btn"
                   onClick={() => handleExtend(m)}
-                  title={`Extend ${m} minutes`}
+                  title={hasExtended ? "Limit reached" : `Extend timer by ${m} mins`}
                 >
                   +{m}m
                 </button>
@@ -276,8 +516,8 @@ export default function FocusTimerModal({ open, onClose }) {
                 e.stopPropagation();
                 handleAbort();
               }}
-              aria-label="Dismiss"
-              title="Dismiss"
+              aria-label="Close session"
+              title="Close"
             >
               <X size={12} />
             </button>
@@ -322,12 +562,6 @@ export default function FocusTimerModal({ open, onClose }) {
 
   if (!open) return null;
 
-  const size = 180;
-  const stroke = 10;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const offset = c - (progressPct / 100) * c;
-
   return (
     <AnimatePresence>
       <motion.div
@@ -354,6 +588,16 @@ export default function FocusTimerModal({ open, onClose }) {
               <h2>Focus Timer</h2>
             </div>
             <div className="focus-modal-head-actions">
+              <button
+                type="button"
+                className={`icon-button focus-ambient-btn${ambientOn ? " is-active" : ""}`}
+                onClick={() => setAmbientOn((v) => !v)}
+                title={ambientOn ? "Turn off ambient focus sound" : "Play soothing ambient brown noise while in session"}
+                aria-label="Toggle ambient focus sound"
+                aria-pressed={ambientOn}
+              >
+                {ambientOn ? <Headphones size={16} /> : <VolumeX size={16} />}
+              </button>
               <button
                 type="button"
                 className="icon-button"
@@ -394,56 +638,184 @@ export default function FocusTimerModal({ open, onClose }) {
             })}
           </div>
 
-          {focusTimer.taskTitle && (
+          {focusTimer.taskId ? (
             <div className="focus-task-banner">
               <span>Working on:</span>
-              <strong>{focusTimer.taskTitle}</strong>
+              <strong>{focusTimer.taskTitle || "Linked Task"}</strong>
+            </div>
+          ) : (
+            <div className="focus-intention-wrap">
+              <input
+                type="text"
+                className="text-input focus-intention-input"
+                placeholder="What are you focusing on? (optional)"
+                value={focusTimer.taskTitle || ""}
+                maxLength={80}
+                onChange={(e) =>
+                  setFocusTimer((prev) => ({
+                    ...prev,
+                    taskTitle: e.target.value,
+                  }))
+                }
+                aria-label="Session focus intention"
+              />
             </div>
           )}
 
-          <div className="focus-ring-stage">
-            <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+          {/* Rotary Circular Dialer Stage */}
+          <div
+            className={`focus-ring-stage is-dialer${isAdjustMode ? " is-interactive" : " is-running"}${isDraggingDial ? " is-dragging" : ""}`}
+            role="slider"
+            tabIndex={isAdjustMode ? 0 : -1}
+            aria-label="Focus duration dial in minutes"
+            aria-valuemin={MIN_DIAL_MINS}
+            aria-valuemax={MAX_DIAL_MINS}
+            aria-valuenow={currentMinsRounded}
+            aria-valuetext={`${currentMinsRounded} minutes`}
+            onKeyDown={handleDialKeyDown}
+          >
+            <svg
+              ref={svgRef}
+              width={size}
+              height={size}
+              viewBox={`0 0 ${size} ${size}`}
+              className="focus-dial-svg"
+              onPointerDown={handleDialPointerDown}
+              onPointerMove={handleDialPointerMove}
+              onPointerUp={handleDialPointerUp}
+              onPointerCancel={handleDialPointerUp}
+            >
+              {/* Base dial track (tinted fully if > 60m Lap 2) */}
               <circle
-                className="focus-ring-track"
-                cx={size / 2}
-                cy={size / 2}
+                className={`focus-ring-track${isLapTwo ? " is-lap-two" : ""}`}
+                cx={cx}
+                cy={cy}
                 r={r}
                 fill="none"
                 strokeWidth={stroke}
               />
+
+              {/* Radial 60-minute tick marks */}
+              <g className="focus-dial-ticks" aria-hidden="true">
+                {tickMarks.map((t) => (
+                  <line
+                    key={t.i}
+                    x1={t.x1}
+                    y1={t.y1}
+                    x2={t.x2}
+                    y2={t.y2}
+                    className={t.major ? "is-major" : ""}
+                  />
+                ))}
+              </g>
+
+              {/* Cardinal minute numbers */}
+              <g className="focus-dial-labels" aria-hidden="true">
+                <text x={cx} y={cy - 60} textAnchor="middle" dominantBaseline="central">60</text>
+                <text x={cx + 60} y={cy} textAnchor="middle" dominantBaseline="central">15</text>
+                <text x={cx} y={cy + 60} textAnchor="middle" dominantBaseline="central">30</text>
+                <text x={cx - 60} y={cy} textAnchor="middle" dominantBaseline="central">45</text>
+              </g>
+
+              {/* Active progress / dial duration arc */}
               <circle
-                className="focus-ring-val"
-                cx={size / 2}
-                cy={size / 2}
+                className={`focus-ring-val${isDraggingDial ? " is-instant" : ""}`}
+                cx={cx}
+                cy={cy}
                 r={r}
                 fill="none"
                 strokeWidth={stroke}
                 strokeDasharray={c}
                 strokeDashoffset={offset}
                 strokeLinecap="round"
-                transform={`rotate(-90 ${size / 2} ${size / 2})`}
+                transform={`rotate(-90 ${cx} ${cy})`}
               />
+
+              {/* Interactive draggable knob (when paused/adjusting) */}
+              {isAdjustMode && focusTimer.secondsLeft > 0 && (
+                <g className="focus-dial-knob" style={{ cursor: isDraggingDial ? "grabbing" : "grab" }}>
+                  <circle cx={handleX} cy={handleY} r={14} className="focus-dial-knob-halo" />
+                  <circle cx={handleX} cy={handleY} r={9.5} className="focus-dial-knob-core" />
+                </g>
+              )}
             </svg>
+
             <div className="focus-ring-content">
               <span className="focus-time-display">{formattedTime}</span>
-              <span className="focus-status-tag">
-                {focusTimer.secondsLeft <= 0
-                  ? "Completed & Ticked!"
-                  : focusTimer.running
-                  ? focusTimer.extendedMinutes > 0
+
+              {isAdjustMode && focusTimer.secondsLeft > 0 && (
+                <div className="focus-fine-steppers">
+                  <button
+                    type="button"
+                    className="focus-fine-btn"
+                    onClick={() => applyDialMinutes(currentMinsRounded - 1, true)}
+                    disabled={currentMinsRounded <= MIN_DIAL_MINS}
+                    title="Decrease 1 minute"
+                    aria-label="Decrease 1 minute"
+                  >
+                    <Minus size={11} />
+                  </button>
+                  <span className="focus-status-tag">
+                    {isLapTwo ? `1h + ${activeDisplayMins - 60}m` : `${totalMinutes}m dial`}
+                  </span>
+                  <button
+                    type="button"
+                    className="focus-fine-btn"
+                    onClick={() => applyDialMinutes(currentMinsRounded + 1, true)}
+                    disabled={currentMinsRounded >= MAX_DIAL_MINS}
+                    title="Increase 1 minute"
+                    aria-label="Increase 1 minute"
+                  >
+                    <Plus size={11} />
+                  </button>
+                </div>
+              )}
+
+              {(!isAdjustMode || focusTimer.secondsLeft <= 0) && (
+                <span className="focus-status-tag">
+                  {focusTimer.secondsLeft <= 0
+                    ? "Completed & Ticked!"
+                    : focusTimer.extendedMinutes > 0
                     ? `Extended (+${focusTimer.extendedMinutes}m)`
-                    : "In session"
-                  : "Paused"}
-              </span>
+                    : "In session"}
+                </span>
+              )}
+
+              {etaLabel && focusTimer.secondsLeft > 0 && (
+                <span className="focus-eta-pill">Ends ~{etaLabel}</span>
+              )}
             </div>
           </div>
+
+          {isAdjustMode && focusTimer.secondsLeft > 0 && (
+            <div className="focus-dial-helper-block">
+              <span className="focus-dial-hint">
+                Rotate the circle to set 1–120 min (or tap a preset)
+              </span>
+              <div className="focus-preset-row" role="group" aria-label="Quick duration presets">
+                {DIAL_PRESETS.map((p) => {
+                  const selected = currentMinsRounded === p && focusTimer.secondsLeft === p * 60;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      className={`focus-preset-chip${selected ? " is-selected" : ""}`}
+                      onClick={() => applyDialMinutes(p, true)}
+                    >
+                      {p}m
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {focusTimer.secondsLeft <= 0 && (
             <div className="focus-extend-card">
               <div className="focus-extend-head">
                 <CheckCircle2 size={18} className="focus-extend-check" />
                 <div>
-                  <strong>Session Completed & Step Ticked! 🎉</strong>
+                  <strong>Session Completed &amp; Step Ticked! 🎉</strong>
                   {hasExtended
                     ? <p>You've already extended once — stay consistent! 🌱</p>
                     : <p>Need a bit more time? Extend once:</p>}
@@ -486,7 +858,12 @@ export default function FocusTimerModal({ open, onClose }) {
                 </>
               ) : (
                 <>
-                  <Play size={18} /> {focusTimer.secondsLeft <= 0 ? "Start Again" : focusTimer.secondsLeft === totalSeconds ? "Start Focus" : "Resume"}
+                  <Play size={18} />{" "}
+                  {focusTimer.secondsLeft <= 0
+                    ? "Start Again"
+                    : focusTimer.secondsLeft === totalSeconds
+                    ? "Start Focus"
+                    : "Resume"}
                 </>
               )}
             </button>

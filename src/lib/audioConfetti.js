@@ -39,7 +39,7 @@ export function playTickSound() {
 
     osc.start(now);
     osc.stop(now + 0.05);
-  } catch (err) {
+  } catch {
     // Ignore audio errors on unsupported environments
   }
 }
@@ -68,7 +68,9 @@ export function playChimeSound() {
       osc.start(now);
       osc.stop(now + 0.55);
     });
-  } catch (err) {}
+  } catch {
+    // Ignore audio errors on unsupported environments
+  }
 }
 
 /** Lightweight micro-confetti particle burst */
@@ -159,4 +161,100 @@ export function triggerConfetti(originX, originY) {
   }
 
   update();
+}
+
+/** Ultra-soft mechanical click when rotating the circular focus dial */
+export function playDialTickSound() {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(260, now + 0.018);
+
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.02);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.022);
+  } catch {
+    // ignore audio errors
+  }
+}
+
+let ambientSource = null;
+let ambientGain = null;
+
+/** Soft filtered brown-noise ambiance for distraction-free deep work */
+export function startAmbientFocusNoise() {
+  try {
+    if (ambientSource) return true;
+    const ctx = getAudioContext();
+    if (!ctx) return false;
+
+    const bufferSize = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < bufferSize; i += 1) {
+      const white = Math.random() * 2 - 1;
+      data[i] = (lastOut + 0.02 * white) / 1.02;
+      lastOut = data[i];
+      data[i] *= 2.5;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 340;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.075, ctx.currentTime + 0.35);
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+
+    ambientSource = source;
+    ambientGain = gain;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function stopAmbientFocusNoise() {
+  try {
+    if (ambientGain && audioCtx) {
+      const now = audioCtx.currentTime;
+      ambientGain.gain.cancelScheduledValues(now);
+      ambientGain.gain.linearRampToValueAtTime(0.0001, now + 0.12);
+    }
+    const src = ambientSource;
+    ambientSource = null;
+    ambientGain = null;
+    if (src) {
+      window.setTimeout(() => {
+        try {
+          src.stop();
+          src.disconnect();
+        } catch {
+          // ignore
+        }
+      }, 150);
+    }
+  } catch {
+    ambientSource = null;
+    ambientGain = null;
+  }
 }

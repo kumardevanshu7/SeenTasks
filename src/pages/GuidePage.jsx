@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -273,6 +273,103 @@ function AchievementsWipeAnimatedDemo() {
           "Once you actually tick steps and finish a tab on an Everyday habit flow, “Everyday on”, “First spark”, and “First win” unlock naturally."}
         {stage === "active" &&
           "Try clicking “Simulate Wipe Out” to see how SeenTasks keeps your fresh canvas clean with just “Fresh new start” (1/250)."}
+      </p>
+    </div>
+  );
+}
+
+function TimerDialAnimatedDemo() {
+  const [minutes, setMinutes] = useState(25);
+  const [dragging, setDragging] = useState(false);
+  const svgRef = useRef(null);
+  const size = 180;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 72;
+  const c = 2 * Math.PI * r;
+  const angleDeg = (minutes > 60 ? minutes - 60 : minutes) * 6;
+  const offset = c - (angleDeg / 360) * c;
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  const hx = cx + r * Math.cos(rad);
+  const hy = cy + r * Math.sin(rad);
+
+  const updateFromPointer = (clientX, clientY) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const deg = ((Math.atan2(clientY - (rect.top + rect.height / 2), clientX - (rect.left + rect.width / 2)) * 180) / Math.PI + 90 + 360) % 360;
+    const snapped = deg < 5 ? 60 : Math.max(1, Math.min(60, Math.round(deg / 6)));
+    setMinutes(snapped);
+  };
+
+  return (
+    <div className="guide-demo-card">
+      <div className="guide-demo-head">
+        <div>
+          <span className="guide-demo-eyebrow">Interactive Preview</span>
+          <h4>Try the Rotary Focus Dialer</h4>
+        </div>
+        <div className="guide-demo-actions-row">
+          {[15, 25, 45, 60].map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={`focus-preset-chip${minutes === p ? " is-selected" : ""}`}
+              onClick={() => setMinutes(p)}
+            >
+              {p}m
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 0" }}>
+        <div className="focus-ring-stage" style={{ width: size, height: size, margin: 0 }}>
+          <svg
+            ref={svgRef}
+            width={size}
+            height={size}
+            viewBox={`0 0 ${size} ${size}`}
+            className="focus-dial-svg"
+            style={{ cursor: dragging ? "grabbing" : "grab" }}
+            onPointerDown={(e) => {
+              svgRef.current?.setPointerCapture?.(e.pointerId);
+              setDragging(true);
+              updateFromPointer(e.clientX, e.clientY);
+            }}
+            onPointerMove={(e) => {
+              if (dragging) updateFromPointer(e.clientX, e.clientY);
+            }}
+            onPointerUp={(e) => {
+              setDragging(false);
+              svgRef.current?.releasePointerCapture?.(e.pointerId);
+            }}
+          >
+            <circle className="focus-ring-track" cx={cx} cy={cy} r={r} fill="none" strokeWidth={10} />
+            <circle
+              className={`focus-ring-val${dragging ? " is-instant" : ""}`}
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              strokeWidth={10}
+              strokeDasharray={c}
+              strokeDashoffset={offset}
+              strokeLinecap="round"
+              transform={`rotate(-90 ${cx} ${cy})`}
+            />
+            <circle cx={hx} cy={hy} r={8.5} className="focus-dial-knob-core" />
+          </svg>
+          <div className="focus-ring-content">
+            <span className="focus-time-display" style={{ fontSize: 26 }}>
+              {String(minutes).padStart(2, "0")}:00
+            </span>
+            <span className="focus-status-tag">{minutes} min focus</span>
+          </div>
+        </div>
+      </div>
+
+      <p className="guide-demo-caption">
+        Drag around the circle above to preview rotating the dial. Inside the live Focus Timer modal, continuous rotation extends all the way up to <strong>120 minutes</strong> with ambient brown noise and wall-clock finish ETA.
       </p>
     </div>
   );
@@ -569,14 +666,16 @@ export default function GuidePage({ inApp = false }) {
             <div className="guide-section-badge">
               <Timer size={14} /> Deep Work
             </div>
-            <h2>6. Focus Timer &amp; Audio Cues</h2>
+            <h2>6. Rotary Dialer Focus Timer &amp; Ambient Audio</h2>
             <p>
-              Run 25-minute Pomodoro sprints or 60-minute <strong>1 Hr Work</strong> sessions without leaving your workspace.
+              Set exact focus lengths from <strong>1 to 120 minutes</strong> by rotating the circular clock dial — or tap presets (<code>5m · 15m · 25m · 45m · 60m · 90m</code>) and watch the live finish time (<code>Ends ~HH:MM</code>).
             </p>
             <ul>
-              <li><strong>Minimizable Floating Pill:</strong> Minimize the modal into a calm bottom-right timer pill while navigating across tasks and flows.</li>
-              <li><strong>Extend or Complete:</strong> When a timer finishes, extend by <code>+10m</code> / <code>+20m</code> or mark the linked task done with celebratory confetti and chime.</li>
+              <li><strong>Rotary Circular Dialer:</strong> Grab and drag the circular handle around the 60-tick dial (keep turning past 60m for Lap 2 up to 120m!), or use <code>− / +</code> buttons and arrow keys.</li>
+              <li><strong>Ambient Brown Noise &amp; Intention:</strong> Toggle soothing offline brown noise via the Headphones button and label custom sessions right inside the timer modal.</li>
+              <li><strong>Minimizable Floating Pill:</strong> Minimize the timer into a floating bottom-right pill while navigating workspaces, and extend by <code>+10m</code>–<code>+50m</code> once a session finishes.</li>
             </ul>
+            <TimerDialAnimatedDemo />
           </motion.section>
 
           {/* Section 7: Command Palette */}

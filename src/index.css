@@ -4339,11 +4339,13 @@ button:disabled { cursor: not-allowed; opacity: .62; }
 }
 /* Focus Timer Modal & Floating Pill */
 .focus-modal-card {
-  width: min(400px, 92vw);
+  width: min(440px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
   background: #fff;
   border: 1px solid var(--hairline);
-  border-radius: 20px;
-  padding: 24px;
+  border-radius: 22px;
+  padding: 22px 24px 24px;
   box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.18);
   display: flex;
   flex-direction: column;
@@ -4417,18 +4419,83 @@ button:disabled { cursor: not-allowed; opacity: .62; }
 .focus-task-banner span { color: var(--muted); flex-shrink: 0; }
 .focus-task-banner strong { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+.focus-ambient-btn.is-active {
+  background: var(--timer-bg, #fef3c7);
+  color: var(--timer-ink, var(--primary));
+}
+.focus-intention-wrap {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.focus-intention-input {
+  width: 100%;
+  font-size: 12.5px;
+  padding: 7px 12px;
+  text-align: center;
+  border-radius: 10px;
+  background: var(--canvas);
+}
+
 .focus-ring-stage {
   position: relative;
-  width: 180px;
-  height: 180px;
-  margin: 8px 0 20px;
+  width: 236px;
+  height: 236px;
+  margin: 4px 0 12px;
+  outline: none;
+}
+.focus-ring-stage:focus-visible .focus-ring-track {
+  stroke: color-mix(in srgb, var(--timer-ink, var(--primary)) 40%, var(--hairline));
+}
+.focus-dial-svg {
+  display: block;
+  touch-action: none;
+  user-select: none;
+}
+.focus-ring-stage.is-interactive .focus-dial-svg {
+  cursor: pointer;
+}
+.focus-ring-stage.is-dragging .focus-dial-svg {
+  cursor: grabbing;
 }
 .focus-ring-track {
-  stroke: color-mix(in srgb, var(--hairline) 70%, transparent);
+  stroke: color-mix(in srgb, var(--hairline) 75%, transparent);
+  transition: stroke .2s ease;
+}
+.focus-ring-track.is-lap-two {
+  stroke: color-mix(in srgb, var(--timer-ink, var(--primary)) 26%, transparent);
+}
+.focus-dial-ticks line {
+  stroke: color-mix(in srgb, var(--muted) 38%, transparent);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+.focus-dial-ticks line.is-major {
+  stroke: color-mix(in srgb, var(--ink) 52%, transparent);
+  stroke-width: 1.75;
+}
+.focus-dial-labels text {
+  font-size: 9.5px;
+  font-weight: 700;
+  fill: var(--muted);
+  user-select: none;
+  pointer-events: none;
 }
 .focus-ring-val {
   stroke: var(--timer-ink, var(--primary));
-  transition: stroke-dashoffset .4s ease;
+  transition: stroke-dashoffset .32s ease;
+}
+.focus-ring-val.is-instant {
+  transition: none;
+}
+.focus-dial-knob-halo {
+  fill: color-mix(in srgb, var(--timer-ink, var(--primary)) 18%, transparent);
+  transition: transform .15s ease;
+}
+.focus-dial-knob-core {
+  fill: #fff;
+  stroke: var(--timer-ink, var(--primary));
+  stroke-width: 3.5;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.22));
 }
 .focus-ring-content {
   position: absolute;
@@ -4437,21 +4504,99 @@ button:disabled { cursor: not-allowed; opacity: .62; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
 }
 .focus-time-display {
-  font-family: monospace;
-  font-size: 34px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 33px;
   font-weight: 800;
   color: var(--ink);
   letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.focus-fine-steppers {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  pointer-events: auto;
+}
+.focus-fine-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+  background: #fff;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all .12s ease;
+}
+.focus-fine-btn:hover:not(:disabled) {
+  background: var(--timer-bg, var(--canvas));
+  border-color: var(--timer-ink, var(--ink));
+  color: var(--timer-ink, var(--ink));
+}
+.focus-fine-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 .focus-status-tag {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .06em;
   color: var(--timer-ink, var(--muted));
   margin-top: 2px;
+}
+.focus-eta-pill {
+  margin-top: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--canvas) 85%, #fff);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+}
+.focus-dial-helper-block {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.focus-dial-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+.focus-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.focus-preset-chip {
+  border: 1px solid var(--hairline);
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all .14s ease;
+}
+.focus-preset-chip:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+.focus-preset-chip.is-selected {
+  background: var(--timer-bg, #fef3c7);
+  color: var(--timer-ink, var(--ink));
+  border-color: color-mix(in srgb, var(--timer-ink, var(--ink)) 30%, transparent);
 }
 
 .focus-controls {

@@ -245,6 +245,7 @@ function makeIdleFocusTimer() {
   return {
     active: false,
     secondsLeft: 1500,
+    durationSeconds: 1500,
     mode: "focus",
     running: false,
     targetEndTime: null,
