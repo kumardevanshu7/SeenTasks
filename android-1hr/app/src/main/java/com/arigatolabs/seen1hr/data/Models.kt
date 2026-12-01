@@ -61,14 +61,22 @@ data class PausedTaskTimer(
     val taskId: String,
     val taskTitle: String,
     val secondsLeft: Int,
-    val durationMinutes: Int,
-)
+    val durationSeconds: Int = 3600,
+    val mode: String = "oneHour",
+    val flowId: String? = null,
+    val extendedMinutes: Int = 0,
+) {
+    val durationMinutes: Int
+        get() = (durationSeconds / 60).coerceIn(1, 240)
+}
 
 data class TimerUiState(
+    val active: Boolean = false,
     val running: Boolean = false,
     val paused: Boolean = false,
     val completed: Boolean = false,
-    val durationMinutes: Int = 60,
+    val mode: String = "oneHour",
+    val durationSeconds: Int = 3600,
     val extendedMinutes: Int = 0,
     val secondsLeft: Int = 3600,
     val endTimeMs: Long? = null,
@@ -76,6 +84,35 @@ data class TimerUiState(
     val taskTitle: String = "1 Hr Deep Work",
     val flowId: String? = null,
     val pausedTasks: Map<String, PausedTaskTimer> = emptyMap(),
+) {
+    val durationMinutes: Int
+        get() = (durationSeconds / 60).coerceIn(1, 240)
+}
+
+data class RemoteLiveTimer(
+    val active: Boolean,
+    val running: Boolean,
+    val mode: String,
+    val taskId: String?,
+    val taskTitle: String,
+    val flowId: String?,
+    val durationSeconds: Int,
+    val secondsLeft: Int,
+    val targetEndTime: Long?,
+    val extendedMinutes: Int,
+    val autoCompleted: Boolean,
+    val pausedTasks: Map<String, PausedTaskTimer>,
+    val sourceClientId: String,
+    val updateTime: String,
+    val updatedAtMs: Long,
+)
+
+data class OtaReleaseInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val notes: String,
+    val updatedAt: String,
 )
 
 sealed interface HashVerifyResult {

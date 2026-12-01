@@ -12,6 +12,7 @@ import { clearAllCollabDocs } from "../lib/collabService";
 import { deleteGoogleTask } from "../lib/googleTasksService";
 import { clearAllFocusSessionDocs, upsertFocusSession } from "../lib/focusSessionService";
 import { upsertUserTask, removeUserTaskDoc, clearAllUserTaskDocs } from "../lib/taskService";
+import { buildTimerSyncSignature, clearLiveTimerState, normalizeLiveTimerPayload, upsertLiveTimerState } from "../lib/timerSyncService";
 
 const MAX_ITERATION = 10;
 
@@ -182,6 +183,42 @@ function syncFocusSessionUpsert(session) {
   });
 }
 
+let liveTimerSyncDebounce = null;
+let lastPushedTimerSignature = "";
+
+function scheduleLiveTimerSync(focusTimer, pausedTaskTimers, immediate = false) {
+  const sig = buildTimerSyncSignature(focusTimer, pausedTaskTimers);
+  if (sig === lastPushedTimerSignature) return;
+  lastPushedTimerSignature = sig;
+
+  const pushNow = () => {
+    const directUid = auth.currentUser?.uid;
+    if (directUid) {
+      upsertLiveTimerState(directUid, focusTimer, pausedTaskTimers).catch((err) => {
+        console.warn("Live timer sync failed:", err);
+      });
+      return;
+    }
+    getAuthenticatedUid().then((uid) => {
+      if (uid) {
+        upsertLiveTimerState(uid, focusTimer, pausedTaskTimers).catch((err) =>
+          console.warn("Deferred live timer sync failed:", err)
+        );
+      }
+    });
+  };
+
+  if (liveTimerSyncDebounce) {
+    clearTimeout(liveTimerSyncDebounce);
+    liveTimerSyncDebounce = null;
+  }
+  if (immediate) {
+    pushNow();
+  } else {
+    liveTimerSyncDebounce = setTimeout(pushNow, 220);
+  }
+}
+
 function syncTaskUpsert(task) {
   if (!task) return;
   const directUid = auth.currentUser?.uid;
@@ -345,9 +382,12 @@ export const useTaskStore = create(
           return { customRewards: next };
         }),
 
-      setFocusTimer: (updater) =>
+      setFocusTimer: (updater) => {
+        let syncArgs = null;
+        let isUrgentSync = true;
         set((s) => {
           const prev = s.focusTimer || {};
+          const prevSig = buildTimerSyncSignature(prev, s.pausedTaskTimers);
           const next =
             typeof updater === "function"
               ? updater(prev)
@@ -392,6 +432,9 @@ export const useTaskStore = create(
               next.targetEndTime = Date.now() + sec * 1000;
             }
           } else {
+            if (prev.running && prev.targetEndTime && next.taskId === prev.taskId && next.secondsLeft === prev.secondsLeft) {
+              next.secondsLeft = prevRemaining;
+            }
             next.targetEndTime = null;
           }
 
@@ -412,8 +455,53 @@ export const useTaskStore = create(
             }
           }
 
+          const nextSig = buildTimerSyncSignature(next, nextPaused);
+          if (nextSig !== prevSig) {
+            syncArgs = [next, nextPaused];
+            // Dial scrubbing while paused changes secondsLeft without changing task/running; debounce that slightly
+            isUrgentSync = Boolean(
+              next.running !== prev.running ||
+              next.taskId !== prev.taskId ||
+              next.active !== prev.active ||
+              next.autoCompleted !== prev.autoCompleted
+            );
+          }
+
           return { focusTimer: next, pausedTaskTimers: nextPaused };
-        }),
+        });
+        if (syncArgs) {
+          scheduleLiveTimerSync(syncArgs[0], syncArgs[1], isUrgentSync);
+        }
+      },
+
+      applyRemoteLiveTimer: (remote) => {
+        if (!remote || typeof remote !== "object") return;
+        const normalized = normalizeLiveTimerPayload(remote, remote.pausedTaskTimers);
+        const computedLeft = normalized.running && normalized.targetEndTime
+          ? Math.max(0, Math.ceil((normalized.targetEndTime - Date.now()) / 1000))
+          : normalized.secondsLeft;
+
+        const nextFocusTimer = {
+          active: normalized.active,
+          running: normalized.running && computedLeft > 0,
+          mode: normalized.mode,
+          taskId: normalized.taskId,
+          taskTitle: normalized.taskTitle,
+          flowId: normalized.flowId,
+          durationSeconds: normalized.durationSeconds,
+          secondsLeft: computedLeft,
+          targetEndTime: normalized.running && computedLeft > 0 ? normalized.targetEndTime : null,
+          sessionId: null,
+          extendedMinutes: normalized.extendedMinutes,
+          autoCompleted: normalized.autoCompleted || (normalized.running && computedLeft <= 0),
+        };
+        const nextPaused = normalized.pausedTaskTimers || {};
+        lastPushedTimerSignature = buildTimerSyncSignature(nextFocusTimer, nextPaused);
+        set({
+          focusTimer: nextFocusTimer,
+          pausedTaskTimers: nextPaused,
+        });
+      },
 
       recordFocusSession: (entry) => {
         let recorded = null;
@@ -449,6 +537,8 @@ export const useTaskStore = create(
       extendFocusTimer: (additionalMinutes) => {
         const mins = Number(additionalMinutes) || 5;
         const addSec = mins * 60;
+        let syncedTimer = null;
+        let syncedPaused = null;
         set((s) => {
           const prev = s.focusTimer || {};
           const currentLeft = typeof prev.secondsLeft === "number" && prev.secondsLeft > 0 ? prev.secondsLeft : 0;
@@ -480,8 +570,13 @@ export const useTaskStore = create(
             });
           }
 
+          syncedTimer = next;
+          syncedPaused = s.pausedTaskTimers || {};
           return { focusTimer: next, focusHistory: updatedHistory };
         });
+        if (syncedTimer) {
+          scheduleLiveTimerSync(syncedTimer, syncedPaused, true);
+        }
       },
 
       completeFlowStepDirect: (flowId, stepId) => {
@@ -1103,11 +1198,17 @@ export const useTaskStore = create(
       clearToday1HrSteps: (flowId) => {
         if (!flowId) return;
         let next = null;
+        let syncPair = null;
         set((s) => {
           const nextPaused = { ...(s.pausedTaskTimers || {}) };
+          let pausedChanged = false;
           Object.keys(nextPaused).forEach((tid) => {
-            if (nextPaused[tid]?.flowId === flowId) delete nextPaused[tid];
+            if (nextPaused[tid]?.flowId === flowId) {
+              delete nextPaused[tid];
+              pausedChanged = true;
+            }
           });
+          if (pausedChanged) syncPair = [s.focusTimer, nextPaused];
           return {
             pausedTaskTimers: nextPaused,
             followFlows: (s.followFlows || []).map((f) => {
@@ -1123,6 +1224,7 @@ export const useTaskStore = create(
           };
         });
         if (next) syncFlowUpsert(next);
+        if (syncPair) scheduleLiveTimerSync(syncPair[0], syncPair[1], true);
       },
 
       remove1HrTaskSuggestion: (flowId, title) => {
@@ -1331,15 +1433,19 @@ export const useTaskStore = create(
           );
           next = all.find((f) => f.id === next.id) || next;
           const completedNow = Boolean((next.steps || []).find((st) => st.id === stepId)?.done);
+          let syncPair = null;
           set((s) => {
             const nextPaused = { ...(s.pausedTaskTimers || {}) };
+            const hadPaused = Boolean(nextPaused[stepId]);
             if (completedNow) delete nextPaused[stepId];
+            if (completedNow && hadPaused) syncPair = [s.focusTimer, nextPaused];
             return {
               pausedTaskTimers: nextPaused,
               followFlows: (s.followFlows || []).map((f) => all.find((x) => x.id === f.id) || f),
             };
           });
           syncFlowUpsert(next);
+          if (syncPair) scheduleLiveTimerSync(syncPair[0], syncPair[1], true);
           all.forEach((f) => {
             if (f.id !== next.id && f.repeat === "daily") syncFlowUpsert(f);
           });
@@ -1349,9 +1455,12 @@ export const useTaskStore = create(
       deleteFlowStep: (flowId, stepId) => {
         if (!flowId || !stepId) return;
         let next = null;
+        let syncPair = null;
         set((s) => {
           const nextPaused = { ...(s.pausedTaskTimers || {}) };
+          const hadPaused = Boolean(nextPaused[stepId]);
           delete nextPaused[stepId];
+          if (hadPaused) syncPair = [s.focusTimer, nextPaused];
           return {
             pausedTaskTimers: nextPaused,
             followFlows: (s.followFlows || []).map((f) => {
@@ -1365,6 +1474,7 @@ export const useTaskStore = create(
           };
         });
         if (next) syncFlowUpsert(next);
+        if (syncPair) scheduleLiveTimerSync(syncPair[0], syncPair[1], true);
       },
 
       reorderFlowSteps: (flowId, fromIndex, toIndex, categoryId = null) => {
@@ -1555,6 +1665,7 @@ export const useTaskStore = create(
           await clearAllCollabDocs(uid);
           await clearAllFocusSessionDocs(uid);
           await clearAllUserTaskDocs(uid);
+          await clearLiveTimerState(uid);
         } catch (err) {
           set(wipe);
           throw err;

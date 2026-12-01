@@ -12,14 +12,19 @@ object TimerPersistence {
                     .put("taskId", pt.taskId)
                     .put("taskTitle", pt.taskTitle)
                     .put("secondsLeft", pt.secondsLeft)
-                    .put("durationMinutes", pt.durationMinutes)
+                    .put("durationSeconds", pt.durationSeconds)
+                    .put("mode", pt.mode)
+                    .put("flowId", pt.flowId ?: JSONObject.NULL)
+                    .put("extendedMinutes", pt.extendedMinutes)
             )
         }
         return JSONObject()
+            .put("active", state.active)
             .put("running", state.running)
             .put("paused", state.paused)
             .put("completed", state.completed)
-            .put("durationMinutes", state.durationMinutes)
+            .put("mode", state.mode)
+            .put("durationSeconds", state.durationSeconds)
             .put("extendedMinutes", state.extendedMinutes)
             .put("secondsLeft", state.secondsLeft)
             .put("endTimeMs", state.endTimeMs ?: JSONObject.NULL)
@@ -42,28 +47,36 @@ object TimerPersistence {
                     val key = keys.next()
                     val item = pausedObj.optJSONObject(key) ?: continue
                     val tid = item.optString("taskId", key)
+                    val durSec = item.optInt("durationSeconds", item.optInt("durationMinutes", 60) * 60)
+                        .coerceIn(60, 14_400)
                     pausedMap[key] = PausedTaskTimer(
                         taskId = tid,
                         taskTitle = item.optString("taskTitle", "1 Hr Work"),
-                        secondsLeft = item.optInt("secondsLeft", 3600).coerceAtLeast(1),
-                        durationMinutes = item.optInt("durationMinutes", 60).coerceIn(1, 240),
+                        secondsLeft = item.optInt("secondsLeft", durSec).coerceAtLeast(1),
+                        durationSeconds = durSec,
+                        mode = item.optString("mode", "oneHour"),
+                        flowId = if (item.isNull("flowId")) null else item.optString("flowId").takeIf { it.isNotBlank() },
+                        extendedMinutes = item.optInt("extendedMinutes", 0).coerceAtLeast(0),
                     )
                 }
             }
             val running = obj.optBoolean("running", false)
             val endTime = if (obj.isNull("endTimeMs")) null else obj.optLong("endTimeMs")
-            val durationMin = obj.optInt("durationMinutes", 60).coerceIn(1, 240)
-            val rawSecLeft = obj.optInt("secondsLeft", durationMin * 60).coerceAtLeast(0)
+            val durSec = obj.optInt("durationSeconds", obj.optInt("durationMinutes", 60) * 60)
+                .coerceIn(60, 14_400)
+            val rawSecLeft = obj.optInt("secondsLeft", durSec).coerceAtLeast(0)
             val effectiveLeft = if (running && endTime != null) {
                 ((endTime - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
             } else {
                 rawSecLeft
             }
             TimerUiState(
+                active = obj.optBoolean("active", running || obj.optBoolean("paused", false)),
                 running = running && effectiveLeft > 0,
                 paused = obj.optBoolean("paused", false),
                 completed = obj.optBoolean("completed", false) || (running && effectiveLeft == 0),
-                durationMinutes = durationMin,
+                mode = obj.optString("mode", "oneHour"),
+                durationSeconds = durSec,
                 extendedMinutes = obj.optInt("extendedMinutes", 0).coerceAtLeast(0),
                 secondsLeft = effectiveLeft,
                 endTimeMs = if (running && effectiveLeft > 0) endTime else null,

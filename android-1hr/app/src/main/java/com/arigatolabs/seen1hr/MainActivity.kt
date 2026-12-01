@@ -26,15 +26,22 @@ import com.arigatolabs.seen1hr.data.HashVerifyResult
 import com.arigatolabs.seen1hr.data.OneHourFlow
 import com.arigatolabs.seen1hr.data.OneHourRepository
 import com.arigatolabs.seen1hr.data.OneHourStep
+import com.arigatolabs.seen1hr.data.OtaReleaseInfo
+import com.arigatolabs.seen1hr.data.OtaUiState
+import com.arigatolabs.seen1hr.data.OtaUpdateManager
 import com.arigatolabs.seen1hr.data.PairedSession
 import com.arigatolabs.seen1hr.data.PausedTaskTimer
+import com.arigatolabs.seen1hr.data.RemoteLiveTimer
 import com.arigatolabs.seen1hr.data.TimerPersistence
 import com.arigatolabs.seen1hr.data.TimerUiState
 import com.arigatolabs.seen1hr.ui.OneHourDashboardScreen
+import com.arigatolabs.seen1hr.ui.OtaUpdateDialog
 import com.arigatolabs.seen1hr.ui.QrScanScreen
 import com.arigatolabs.seen1hr.ui.Seen1HrTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.Instant
 import java.util.UUID
 
@@ -45,6 +52,8 @@ class MainActivity : ComponentActivity() {
 
         val authManager = AuthPairingManager(applicationContext)
         val repository = OneHourRepository(authManager.httpClient)
+        val otaManager = OtaUpdateManager(authManager.httpClient)
+        val clientId = authManager.androidClientId
 
         setContent {
             Seen1HrTheme {
@@ -62,9 +71,67 @@ class MainActivity : ComponentActivity() {
                 var lastSyncedLabel by remember { mutableStateOf("Synced") }
                 var timer by remember { mutableStateOf(TimerPersistence.decode(authManager.loadTimerStateJson())) }
 
-                fun persistTimer(next: TimerUiState) {
+                var availableUpdate by remember { mutableStateOf<OtaReleaseInfo?>(null) }
+                var otaUiState by remember { mutableStateOf<OtaUiState>(OtaUiState.Hidden) }
+                var pendingInstallApk by remember { mutableStateOf<Pair<OtaReleaseInfo, File>?>(null) }
+                var timerPushJob by remember { mutableStateOf<Job?>(null) }
+
+                fun persistTimerLocal(next: TimerUiState) {
                     timer = next
                     authManager.saveTimerStateJson(TimerPersistence.encode(next))
+                }
+
+                fun persistAndPushTimer(next: TimerUiState, debounceMs: Long = 0L) {
+                    persistTimerLocal(next)
+                    val activeSession = session ?: return
+                    timerPushJob?.cancel()
+                    timerPushJob = scope.launch {
+                        if (debounceMs > 0L) delay(debounceMs)
+                        val idToken = authManager.getValidIdToken(activeSession).getOrNull() ?: return@launch
+                        repository.pushLiveTimer(activeSession, idToken, clientId, next)
+                            .onSuccess { updateTime ->
+                                if (updateTime.isNotBlank()) {
+                                    authManager.setLastRemoteTimerUpdateTime(updateTime)
+                                }
+                            }
+                    }
+                }
+
+                fun applyRemoteLiveTimerIfNewer(remote: RemoteLiveTimer) {
+                    if (remote.sourceClientId == clientId) return
+                    val lastSeen = authManager.getLastRemoteTimerUpdateTime()
+                    if (remote.updateTime.isNotBlank() && remote.updateTime == lastSeen) return
+
+                    val computedLeft = if (remote.running && remote.targetEndTime != null && remote.targetEndTime > 0L) {
+                        ((remote.targetEndTime - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
+                    } else {
+                        remote.secondsLeft
+                    }
+
+                    val nextRunning = remote.running && computedLeft > 0
+                    val nextCompleted = remote.autoCompleted || (remote.running && computedLeft <= 0)
+                    val nextPausedFlag = !nextRunning && !nextCompleted &&
+                        (remote.active || (remote.taskId != null && computedLeft < remote.durationSeconds))
+
+                    val updated = TimerUiState(
+                        active = remote.active || nextRunning || nextPausedFlag,
+                        running = nextRunning,
+                        paused = nextPausedFlag,
+                        completed = nextCompleted,
+                        mode = remote.mode.ifBlank { "oneHour" },
+                        durationSeconds = remote.durationSeconds,
+                        extendedMinutes = remote.extendedMinutes,
+                        secondsLeft = computedLeft,
+                        endTimeMs = if (nextRunning) remote.targetEndTime else null,
+                        taskId = remote.taskId,
+                        taskTitle = remote.taskTitle,
+                        flowId = remote.flowId,
+                        pausedTasks = remote.pausedTasks,
+                    )
+                    persistTimerLocal(updated)
+                    if (remote.updateTime.isNotBlank()) {
+                        authManager.setLastRemoteTimerUpdateTime(remote.updateTime)
+                    }
                 }
 
                 fun playCompletionFeedback() {
@@ -84,6 +151,67 @@ class MainActivity : ComponentActivity() {
                             VibrationEffect.createOneShot(450L, VibrationEffect.DEFAULT_AMPLITUDE)
                         )
                     } catch (_: Exception) {
+                    }
+                }
+
+                fun triggerApkInstallOrPermission(info: OtaReleaseInfo, apkFile: File) {
+                    if (otaManager.canInstallPackages(applicationContext)) {
+                        pendingInstallApk = null
+                        otaManager.launchApkInstaller(applicationContext, apkFile)
+                            .onSuccess {
+                                otaUiState = OtaUiState.ReadyRestartOrInstall(info, apkFile)
+                            }
+                            .onFailure { err ->
+                                otaUiState = OtaUiState.Error(
+                                    err.message ?: "Could not launch Android installer.",
+                                    info,
+                                )
+                            }
+                    } else {
+                        pendingInstallApk = info to apkFile
+                        otaUiState = OtaUiState.NeedsInstallPermission(info, apkFile)
+                    }
+                }
+
+                fun startOtaDownload(info: OtaReleaseInfo) {
+                    scope.launch {
+                        otaUiState = OtaUiState.Downloading(info, 0, 0f, 0f)
+                        otaManager.downloadUpdateApk(applicationContext, info) { pct, dlMb, totMb ->
+                            scope.launch {
+                                otaUiState = OtaUiState.Downloading(info, pct, dlMb, totMb)
+                            }
+                        }.onSuccess { apkFile ->
+                            triggerApkInstallOrPermission(info, apkFile)
+                        }.onFailure { err ->
+                            otaUiState = OtaUiState.Error(
+                                "Download failed: ${err.message ?: "Check internet connection."}",
+                                info,
+                            )
+                        }
+                    }
+                }
+
+                fun checkOtaUpdate(userInitiated: Boolean) {
+                    scope.launch {
+                        if (userInitiated) {
+                            otaUiState = OtaUiState.Checking
+                        }
+                        otaManager.checkForUpdate()
+                            .onSuccess { release ->
+                                availableUpdate = release
+                                if (release != null) {
+                                    otaUiState = OtaUiState.UpdateAvailable(release)
+                                } else if (userInitiated) {
+                                    otaUiState = OtaUiState.UpToDate(BuildConfig.VERSION_NAME)
+                                }
+                            }
+                            .onFailure { err ->
+                                if (userInitiated) {
+                                    otaUiState = OtaUiState.Error(
+                                        err.message ?: "Could not check GitHub updates."
+                                    )
+                                }
+                            }
                     }
                 }
 
@@ -118,9 +246,20 @@ class MainActivity : ComponentActivity() {
 
                     val flowRes = repository.fetchOrCreateOneHourFlow(currentSession, idToken)
                     val sessRes = repository.fetchOneHourSessions(currentSession, idToken)
+                    val liveTimerRes = repository.fetchLiveTimer(currentSession, idToken)
 
                     flowRes.onSuccess { fetched -> flow = fetched }
                     sessRes.onSuccess { fetchedList -> sessions = fetchedList }
+                    liveTimerRes.onSuccess { remoteTimer ->
+                        if (remoteTimer != null) {
+                            applyRemoteLiveTimerIfNewer(remoteTimer)
+                        } else if (timer.active || timer.running || timer.pausedTasks.isNotEmpty()) {
+                            repository.pushLiveTimer(currentSession, idToken, clientId, timer)
+                                .onSuccess { ut ->
+                                    if (ut.isNotBlank()) authManager.setLastRemoteTimerUpdateTime(ut)
+                                }
+                        }
+                    }
 
                     val failure = flowRes.exceptionOrNull() ?: sessRes.exceptionOrNull()
                     if (failure != null) {
@@ -183,9 +322,13 @@ class MainActivity : ComponentActivity() {
 
                     val nextPaused = current.pausedTasks.toMutableMap()
                     current.taskId?.let { nextPaused.remove(it) }
-                    persistTimer(
+                    persistAndPushTimer(
                         TimerUiState(
-                            durationMinutes = 60,
+                            active = false,
+                            running = false,
+                            paused = false,
+                            completed = false,
+                            durationSeconds = 3600,
                             secondsLeft = 3600,
                             taskTitle = "1 Hr Deep Work",
                             pausedTasks = nextPaused,
@@ -212,31 +355,45 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Initial load + periodic background polling every 6s when paired
+                // Startup OTA check + Just-Updated celebration check
+                LaunchedEffect(Unit) {
+                    val prevCode = authManager.getLastLaunchedVersionCode()
+                    if (prevCode in 1 until BuildConfig.VERSION_CODE) {
+                        otaUiState = OtaUiState.JustUpdated(BuildConfig.VERSION_NAME)
+                    }
+                    authManager.setLastLaunchedVersionCode(BuildConfig.VERSION_CODE)
+                    checkOtaUpdate(userInitiated = false)
+                }
+
+                // Fast live polling (every 3s for tasks + timer; verifies QR hash every ~15s)
                 LaunchedEffect(session?.uid, session?.hashDigest) {
                     val active = session ?: return@LaunchedEffect
+                    var tickCount = 0
                     syncAllFromCloud(active, verifyHash = true)
                     while (true) {
-                        delay(6_000L)
-                        syncAllFromCloud(active, verifyHash = true)
+                        delay(3_000L)
+                        tickCount += 1
+                        syncAllFromCloud(active, verifyHash = (tickCount % 5 == 0))
                     }
                 }
 
-                // Re-sync immediately whenever phone returns from sleep / app switch
+                // Resume lifecycle: re-sync cloud state AND resume pending OTA install after permission grant
                 DisposableEffect(lifecycleOwner, session?.uid, session?.hashDigest) {
-                    val active = session
-                    if (active == null) {
-                        onDispose { }
-                    } else {
-                        val observer = LifecycleEventObserver { _, event ->
-                            if (event == Lifecycle.Event.ON_RESUME) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            val active = session
+                            if (active != null) {
                                 scope.launch { syncAllFromCloud(active, verifyHash = true) }
                             }
+                            val pending = pendingInstallApk
+                            if (pending != null && otaManager.canInstallPackages(applicationContext)) {
+                                triggerApkInstallOrPermission(pending.first, pending.second)
+                            }
                         }
-                        lifecycleOwner.lifecycle.addObserver(observer)
-                        onDispose {
-                            lifecycleOwner.lifecycle.removeObserver(observer)
-                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
                     }
                 }
 
@@ -248,8 +405,9 @@ class MainActivity : ComponentActivity() {
                         val left = ((endMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
                         if (left <= 0) {
                             playCompletionFeedback()
-                            persistTimer(
+                            persistAndPushTimer(
                                 timer.copy(
+                                    active = true,
                                     running = false,
                                     paused = false,
                                     completed = true,
@@ -267,10 +425,14 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val currentSession = session
+                val versionLabel = "v${BuildConfig.VERSION_NAME}"
                 if (currentSession == null) {
                     QrScanScreen(
                         isConnecting = pairingBusy,
                         errorMessage = pairingError,
+                        appVersionLabel = versionLabel,
+                        hasUpdateAvailable = availableUpdate != null,
+                        onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
                         onClearError = { pairingError = null },
                         onScannedOrPasted = { raw ->
                             if (pairingBusy) return@QrScanScreen
@@ -318,6 +480,9 @@ class MainActivity : ComponentActivity() {
                         isSyncing = isSyncing,
                         syncError = syncError,
                         lastSyncedLabel = lastSyncedLabel,
+                        appVersionLabel = versionLabel,
+                        hasUpdateAvailable = availableUpdate != null,
+                        onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
                         onRefreshSync = {
                             scope.launch { syncAllFromCloud(currentSession, verifyHash = true) }
                         },
@@ -361,6 +526,9 @@ class MainActivity : ComponentActivity() {
                             val updatedSteps = f.steps.map {
                                 if (it.id == target.id) it.copy(done = nextDone, completedAt = nextCompletedAt) else it
                             }
+                            if (nextDone && timer.pausedTasks.containsKey(target.id)) {
+                                persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
+                            }
                             scope.launch {
                                 pushFlowToCloud(f.copy(steps = updatedSteps, dayKey = today))
                             }
@@ -369,9 +537,9 @@ class MainActivity : ComponentActivity() {
                             val f = flow ?: return@OneHourDashboardScreen
                             val updatedSteps = f.steps.filterNot { it.id == target.id }
                             if (timer.taskId == target.id) {
-                                persistTimer(TimerUiState(pausedTasks = timer.pausedTasks - target.id))
+                                persistAndPushTimer(TimerUiState(pausedTasks = timer.pausedTasks - target.id))
                             } else if (timer.pausedTasks.containsKey(target.id)) {
-                                persistTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
+                                persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
                             }
                             scope.launch {
                                 pushFlowToCloud(f.copy(steps = updatedSteps))
@@ -391,7 +559,7 @@ class MainActivity : ComponentActivity() {
                             val nextBank = (f.steps.map { it.title } + f.taskBank)
                                 .distinctBy { it.trim().lowercase() }
                                 .take(150)
-                            persistTimer(TimerUiState())
+                            persistAndPushTimer(TimerUiState())
                             scope.launch {
                                 pushFlowToCloud(
                                     f.copy(
@@ -406,27 +574,37 @@ class MainActivity : ComponentActivity() {
                             val current = timer
                             val updatedPaused = current.pausedTasks.toMutableMap()
                             val prevTaskId = current.taskId
-                            if (prevTaskId != null && prevTaskId != step.id && (current.running || current.paused) && current.secondsLeft > 0) {
+                            if (
+                                prevTaskId != null &&
+                                prevTaskId != step.id &&
+                                (current.running || current.paused || current.active) &&
+                                current.secondsLeft > 0
+                            ) {
                                 updatedPaused[prevTaskId] = PausedTaskTimer(
                                     taskId = prevTaskId,
                                     taskTitle = current.taskTitle,
                                     secondsLeft = current.secondsLeft,
-                                    durationMinutes = current.durationMinutes,
+                                    durationSeconds = current.durationSeconds,
+                                    mode = current.mode,
+                                    flowId = current.flowId,
+                                    extendedMinutes = current.extendedMinutes,
                                 )
                             }
 
                             val saved = updatedPaused.remove(step.id)
                             val resumeSecs = saved?.secondsLeft ?: 3600
-                            val resumeDur = saved?.durationMinutes ?: 60
+                            val resumeDurSec = saved?.durationSeconds ?: 3600
                             val endMs = System.currentTimeMillis() + resumeSecs * 1000L
 
-                            persistTimer(
+                            persistAndPushTimer(
                                 TimerUiState(
+                                    active = true,
                                     running = true,
                                     paused = false,
                                     completed = false,
-                                    durationMinutes = resumeDur,
-                                    extendedMinutes = 0,
+                                    mode = saved?.mode ?: "oneHour",
+                                    durationSeconds = resumeDurSec,
+                                    extendedMinutes = saved?.extendedMinutes ?: 0,
                                     secondsLeft = resumeSecs,
                                     endTimeMs = endMs,
                                     taskId = step.id,
@@ -439,20 +617,22 @@ class MainActivity : ComponentActivity() {
                         onDialMinutesChange = { mins ->
                             val clamped = mins.coerceIn(5, 60)
                             if (!timer.running && !timer.completed) {
-                                persistTimer(
+                                persistAndPushTimer(
                                     timer.copy(
-                                        durationMinutes = clamped,
+                                        durationSeconds = clamped * 60,
                                         secondsLeft = clamped * 60,
                                         extendedMinutes = 0,
                                         paused = false,
-                                    )
+                                    ),
+                                    debounceMs = 250L,
                                 )
                             }
                         },
                         onTimerStartOrResume = {
                             val secs = timer.secondsLeft.coerceAtLeast(60)
-                            persistTimer(
+                            persistAndPushTimer(
                                 timer.copy(
+                                    active = true,
                                     running = true,
                                     paused = false,
                                     completed = false,
@@ -464,18 +644,28 @@ class MainActivity : ComponentActivity() {
                         },
                         onTimerPause = {
                             val updatedPaused = timer.pausedTasks.toMutableMap()
+                            val exactLeft = if (timer.running && timer.endTimeMs != null) {
+                                ((timer.endTimeMs!! - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(1)
+                            } else {
+                                timer.secondsLeft
+                            }
                             timer.taskId?.let { tid ->
                                 updatedPaused[tid] = PausedTaskTimer(
                                     taskId = tid,
                                     taskTitle = timer.taskTitle,
-                                    secondsLeft = timer.secondsLeft,
-                                    durationMinutes = timer.durationMinutes,
+                                    secondsLeft = exactLeft,
+                                    durationSeconds = timer.durationSeconds,
+                                    mode = timer.mode,
+                                    flowId = timer.flowId,
+                                    extendedMinutes = timer.extendedMinutes,
                                 )
                             }
-                            persistTimer(
+                            persistAndPushTimer(
                                 timer.copy(
+                                    active = true,
                                     running = false,
                                     paused = true,
+                                    secondsLeft = exactLeft,
                                     endTimeMs = null,
                                     pausedTasks = updatedPaused,
                                 )
@@ -484,9 +674,13 @@ class MainActivity : ComponentActivity() {
                         onTimerReset = {
                             val updatedPaused = timer.pausedTasks.toMutableMap()
                             timer.taskId?.let { updatedPaused.remove(it) }
-                            persistTimer(
+                            persistAndPushTimer(
                                 TimerUiState(
-                                    durationMinutes = 60,
+                                    active = false,
+                                    running = false,
+                                    paused = false,
+                                    completed = false,
+                                    durationSeconds = 3600,
                                     secondsLeft = 3600,
                                     taskId = timer.taskId,
                                     taskTitle = timer.taskTitle,
@@ -498,8 +692,9 @@ class MainActivity : ComponentActivity() {
                         onTimerAdd10Min = {
                             val nextSecs = timer.secondsLeft + 600
                             val nextEnd = if (timer.running) System.currentTimeMillis() + nextSecs * 1000L else null
-                            persistTimer(
+                            persistAndPushTimer(
                                 timer.copy(
+                                    active = true,
                                     extendedMinutes = timer.extendedMinutes + 10,
                                     secondsLeft = nextSecs,
                                     endTimeMs = nextEnd,
@@ -511,6 +706,15 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+
+                OtaUpdateDialog(
+                    state = otaUiState,
+                    onDismiss = { otaUiState = OtaUiState.Hidden },
+                    onStartDownload = { info -> startOtaDownload(info) },
+                    onOpenPermissionSettings = { otaManager.openInstallPermissionSettings(applicationContext) },
+                    onInstallApk = { info, apkFile -> triggerApkInstallOrPermission(info, apkFile) },
+                    onRestartApp = { otaManager.restartApp(this@MainActivity) },
+                )
             }
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +75,9 @@ import java.util.concurrent.Executors
 fun QrScanScreen(
     isConnecting: Boolean,
     errorMessage: String?,
+    appVersionLabel: String,
+    hasUpdateAvailable: Boolean,
+    onCheckUpdate: () -> Unit,
     onScannedOrPasted: (String) -> Unit,
     onClearError: () -> Unit,
 ) {
@@ -136,6 +140,20 @@ fun QrScanScreen(
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Serif,
                     color = SeenColors.Ink,
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = onCheckUpdate) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = if (hasUpdateAvailable) SeenColors.PrimaryActive else SeenColors.Ink,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = if (hasUpdateAvailable) " Update!" else " $appVersionLabel",
+                    fontSize = 11.sp,
+                    color = if (hasUpdateAvailable) SeenColors.PrimaryActive else SeenColors.Ink,
                 )
             }
         }

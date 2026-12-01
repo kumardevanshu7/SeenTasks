@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -81,6 +82,9 @@ fun OneHourDashboardScreen(
     isSyncing: Boolean,
     syncError: String?,
     lastSyncedLabel: String,
+    appVersionLabel: String,
+    hasUpdateAvailable: Boolean,
+    onCheckUpdate: () -> Unit,
     onRefreshSync: () -> Unit,
     onUnlinkDevice: () -> Unit,
     onAddTask: (String) -> Unit,
@@ -194,7 +198,25 @@ fun OneHourDashboardScreen(
                     )
                 }
 
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onCheckUpdate) {
+                        Box {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "Check app updates ($appVersionLabel)",
+                                tint = if (hasUpdateAvailable) SeenColors.PrimaryActive else SeenColors.Muted,
+                            )
+                            if (hasUpdateAvailable) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(SeenColors.Primary)
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = onRefreshSync) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -422,7 +444,10 @@ fun OneHourDashboardScreen(
             items(activeSteps, key = { it.id }) { step ->
                 val isCurrentTask = timer.taskId == step.id
                 val isRunningHere = isCurrentTask && timer.running
-                val pausedInfo = if (isCurrentTask && timer.paused) {
+                val pausedInfo = if (
+                    isCurrentTask &&
+                    (timer.paused || (!timer.running && (timer.active || timer.secondsLeft < timer.durationSeconds)))
+                ) {
                     timer.secondsLeft
                 } else {
                     timer.pausedTasks[step.id]?.secondsLeft

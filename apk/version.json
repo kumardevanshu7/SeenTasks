@@ -1,0 +1,7 @@
+{
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "apkUrl": "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/seen-1hr.apk",
+  "notes": "Live bidirectional 1-Hour timer sync between Desktop and Seen 1hr + In-app GitHub OTA auto-updater",
+  "updatedAt": "2026-12-01T16:59:00Z"
+}

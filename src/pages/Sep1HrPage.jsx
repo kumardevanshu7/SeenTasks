@@ -53,6 +53,7 @@ export default function Sep1HrPage() {
   const { user } = useAuth();
   const followFlows = useTaskStore((s) => s.followFlows);
   const focusHistory = useTaskStore((s) => s.focusHistory);
+  const focusTimer = useTaskStore((s) => s.focusTimer);
 
   const [configState, setConfigState] = useState({ uid: null, data: null });
   const [pairing, setPairing] = useState(null);
@@ -394,12 +395,13 @@ export default function Sep1HrPage() {
           <div className="sep1hr-firebase-note">
             <Info size={16} />
             <div>
-              <strong>Firebase Android App Registration Not Needed</strong>
+              <strong>Built-in GitHub OTA Updates &amp; Firebase Sync</strong>
               <p>
-                Seen 1hr connects directly to your existing SeenTasks Firebase project (
-                <code>pro4---seentasks</code>) via secure token exchange &amp; Firestore rules (
-                <code>settings/sep1hr</code> hash check). You only need to register a separate Android
-                app inside Firebase Console if you later add native Google Sign-In without QR.
+                Seen 1hr checks <code>kumardevanshu7/SeenTasks</code> for newer{" "}
+                <code>public/apk/version.json</code> releases automatically — when you push an
+                updated APK to GitHub, mobile prompts to download, install, and restart in-app. No
+                separate Firebase Console Android registration is needed for QR login or live timer
+                sync (<code>settings/liveTimer1hr</code>).
               </p>
             </div>
           </div>
@@ -416,6 +418,17 @@ export default function Sep1HrPage() {
               <p>
                 What your phone sees for <strong>{today}</strong> · {oneHourProgress.done}/
                 {oneHourProgress.total} completed today ({oneHourProgress.pct}%)
+                {focusTimer?.running || focusTimer?.active ? (
+                  <>
+                    {" · "}
+                    <strong>
+                      Timer {focusTimer.running ? "Running" : "Paused"}:{" "}
+                      {String(Math.floor((focusTimer.secondsLeft || 0) / 60)).padStart(2, "0")}:
+                      {String((focusTimer.secondsLeft || 0) % 60).padStart(2, "0")}
+                    </strong>
+                    {focusTimer.taskTitle ? ` (${focusTimer.taskTitle})` : ""}
+                  </>
+                ) : null}
               </p>
             </div>
           </div>

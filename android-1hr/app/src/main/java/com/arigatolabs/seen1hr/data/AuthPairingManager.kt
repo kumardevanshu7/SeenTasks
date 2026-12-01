@@ -14,6 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class AuthPairingManager(context: Context) {
@@ -21,9 +22,33 @@ class AuthPairingManager(context: Context) {
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    val androidClientId: String by lazy {
+        val existing = prefs.getString("androidClientId", null)
+        if (!existing.isNullOrBlank()) existing
+        else {
+            val fresh = "android_${UUID.randomUUID().toString().take(12)}"
+            prefs.edit().putString("androidClientId", fresh).apply()
+            fresh
+        }
+    }
+
+    fun getLastRemoteTimerUpdateTime(): String =
+        prefs.getString("lastRemoteTimerUpdateTime", "") ?: ""
+
+    fun setLastRemoteTimerUpdateTime(updateTime: String) {
+        prefs.edit().putString("lastRemoteTimerUpdateTime", updateTime).apply()
+    }
+
+    fun getLastLaunchedVersionCode(): Int =
+        prefs.getInt("lastLaunchedVersionCode", 0)
+
+    fun setLastLaunchedVersionCode(code: Int) {
+        prefs.edit().putInt("lastLaunchedVersionCode", code).apply()
+    }
 
     fun loadSession(): PairedSession? {
         val uid = prefs.getString("uid", null)?.takeIf { it.isNotBlank() } ?: return null
@@ -54,6 +79,7 @@ class AuthPairingManager(context: Context) {
             .putString("refreshToken", session.refreshToken)
             .putString("apiKey", session.apiKey)
             .putString("projectId", session.projectId)
+            .remove("lastRemoteTimerUpdateTime")
             .apply()
     }
 
@@ -69,6 +95,7 @@ class AuthPairingManager(context: Context) {
             .remove("projectId")
             .remove("cachedIdToken")
             .remove("idTokenExpiryMs")
+            .remove("lastRemoteTimerUpdateTime")
             .apply()
     }
 
@@ -255,7 +282,6 @@ class AuthPairingManager(context: Context) {
                         )
                     }
 
-                    // Best-effort heartbeat so desktop Sep 1 hr page shows device & last sync
                     sendSyncHeartbeat(url, idToken)
                     HashVerifyResult.Valid
                 }
@@ -289,7 +315,6 @@ class AuthPairingManager(context: Context) {
                 .build()
             httpClient.newCall(req).execute().close()
         } catch (_: Exception) {
-            // Non-fatal telemetry update
         }
     }
 

@@ -19,6 +19,7 @@ import {
 } from "../lib/flowService";
 import { listenUserTasks, migrateLocalUserTasks, removeUserTaskDoc } from "../lib/taskService";
 import { listenFocusSessions } from "../lib/focusSessionService";
+import { listenLiveTimerState, upsertLiveTimerState } from "../lib/timerSyncService";
 
 const LEGACY_MIGRATE_FLAG = "seentasks-qt-legacy-migrated";
 
@@ -52,6 +53,7 @@ export function useQuickTasksSync() {
   const setFollowFlows = useTaskStore((s) => s.setFollowFlows);
   const setTasks = useTaskStore((s) => s.setTasks);
   const setFocusHistory = useTaskStore((s) => s.setFocusHistory);
+  const applyRemoteLiveTimer = useTaskStore((s) => s.applyRemoteLiveTimer);
 
   useEffect(() => {
     // Wait until Firebase Auth resolves so we don't clear the store prematurely
@@ -73,6 +75,7 @@ export function useQuickTasksSync() {
     let unsubFlows = null;
     let unsubBoardTasks = null;
     let unsubFocusSessions = null;
+    let unsubLiveTimer = null;
     let clearedAt = useTaskStore.getState().dataClearedAt || 0;
 
     (async () => {
@@ -239,6 +242,24 @@ export function useQuickTasksSync() {
         },
         (error) => console.warn("Focus sessions listener error:", error)
       );
+
+      unsubLiveTimer = listenLiveTimerState(
+        uid,
+        (remoteTimer) => {
+          if (!active) return;
+          applyRemoteLiveTimer(remoteTimer);
+        },
+        (error) => console.warn("Live timer sync listener error:", error),
+        () => {
+          if (!active) return;
+          const st = useTaskStore.getState();
+          const ft = st.focusTimer || {};
+          const pausedMap = st.pausedTaskTimers || {};
+          if (ft.active || ft.running || Object.keys(pausedMap).length > 0) {
+            upsertLiveTimerState(uid, ft, pausedMap).catch(() => {});
+          }
+        }
+      );
     })();
 
     return () => {
@@ -249,6 +270,7 @@ export function useQuickTasksSync() {
       unsubFlows?.();
       unsubBoardTasks?.();
       unsubFocusSessions?.();
+      unsubLiveTimer?.();
     };
-  }, [user?.uid, loading, setQuickTasks, setQuickWorkspaces, setQuickLabels, setFollowFlows, setTasks, setFocusHistory]);
+  }, [user?.uid, loading, setQuickTasks, setQuickWorkspaces, setQuickLabels, setFollowFlows, setTasks, setFocusHistory, applyRemoteLiveTimer]);
 }

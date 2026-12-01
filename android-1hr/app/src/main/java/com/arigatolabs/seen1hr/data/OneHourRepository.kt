@@ -49,7 +49,6 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
                     return@withContext Result.success(existing)
                 }
 
-                // Auto-create the user's "1 Hr Work" flow on first open if none exists
                 val newId = UUID.randomUUID().toString()
                 val created = OneHourFlow(
                     id = newId,
@@ -112,6 +111,105 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
                         )
                     }
                     Result.success(Unit)
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun fetchLiveTimer(session: PairedSession, idToken: String): Result<RemoteLiveTimer?> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val url = "${baseUrl(session)}/settings/liveTimer1hr"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $idToken")
+                    .get()
+                    .build()
+
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.code == 404) {
+                        return@withContext Result.success(null)
+                    }
+                    if (!resp.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Live timer fetch failed (${resp.code})")
+                        )
+                    }
+                    val docJson = JSONObject(resp.body?.string().orEmpty())
+                    val updateTime = docJson.optString("updateTime", "")
+                    val decoded = FirestoreCodec.decodeDocumentFields(docJson)
+                    Result.success(parseRemoteLiveTimer(decoded, updateTime))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun pushLiveTimer(
+        session: PairedSession,
+        idToken: String,
+        clientId: String,
+        timer: TimerUiState,
+    ): Result<String> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val url = "${baseUrl(session)}/settings/liveTimer1hr"
+                val pausedMapPayload = LinkedHashMap<String, Map<String, Any?>>()
+                timer.pausedTasks.forEach { (tid, item) ->
+                    if (tid.isNotBlank() && item.secondsLeft > 0) {
+                        pausedMapPayload[tid] = mapOf(
+                            "taskId" to item.taskId,
+                            "taskTitle" to item.taskTitle,
+                            "secondsLeft" to item.secondsLeft,
+                            "durationSeconds" to item.durationSeconds,
+                            "mode" to item.mode,
+                            "flowId" to item.flowId,
+                            "extendedMinutes" to item.extendedMinutes,
+                        )
+                    }
+                }
+
+                val bodyFields = JSONObject().apply {
+                    put("active", FirestoreCodec.encodeValue(timer.active || timer.running || timer.paused))
+                    put("running", FirestoreCodec.encodeValue(timer.running))
+                    put("mode", FirestoreCodec.encodeValue(timer.mode.ifBlank { "oneHour" }))
+                    put("taskId", FirestoreCodec.encodeValue(timer.taskId))
+                    put("taskTitle", FirestoreCodec.encodeValue(timer.taskTitle))
+                    put("flowId", FirestoreCodec.encodeValue(timer.flowId))
+                    put("durationSeconds", FirestoreCodec.encodeValue(timer.durationSeconds))
+                    put("secondsLeft", FirestoreCodec.encodeValue(timer.secondsLeft))
+                    put("targetEndTime", FirestoreCodec.encodeValue(if (timer.running) timer.endTimeMs else null))
+                    put("extendedMinutes", FirestoreCodec.encodeValue(timer.extendedMinutes))
+                    put("autoCompleted", FirestoreCodec.encodeValue(timer.completed))
+                    put("pausedTaskTimers", FirestoreCodec.encodeValue(pausedMapPayload))
+                    put("sourceClientId", FirestoreCodec.encodeValue(clientId))
+                    put("updatedAtMs", FirestoreCodec.encodeValue(System.currentTimeMillis()))
+                    put("updatedAt", JSONObject().put("timestampValue", Instant.now().toString()))
+                }
+                val payload = JSONObject().put("fields", bodyFields)
+
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $idToken")
+                    .patch(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+
+                httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Live timer push failed (${resp.code})")
+                        )
+                    }
+                    val updateTime = try {
+                        JSONObject(raw).optString("updateTime", "")
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    Result.success(updateTime)
                 }
             } catch (e: Exception) {
                 Result.failure(e)
@@ -208,6 +306,56 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
                 Result.failure(e)
             }
         }
+    }
+
+    private fun parseRemoteLiveTimer(decoded: JSONObject, updateTime: String): RemoteLiveTimer {
+        val pausedObj = decoded.optJSONObject("pausedTaskTimers")
+        val pausedMap = linkedMapOf<String, PausedTaskTimer>()
+        if (pausedObj != null) {
+            val keys = pausedObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val item = pausedObj.optJSONObject(key) ?: continue
+                val secLeft = item.optInt("secondsLeft", 0)
+                if (secLeft <= 0) continue
+                val durSec = item.optInt("durationSeconds", 3600).coerceIn(60, 14_400)
+                pausedMap[key] = PausedTaskTimer(
+                    taskId = item.optString("taskId", key),
+                    taskTitle = item.optString("taskTitle", "1 Hr Deep Work"),
+                    secondsLeft = secLeft,
+                    durationSeconds = durSec,
+                    mode = item.optString("mode", "oneHour"),
+                    flowId = if (item.isNull("flowId")) null else item.optString("flowId").takeIf { it.isNotBlank() },
+                    extendedMinutes = item.optInt("extendedMinutes", 0).coerceAtLeast(0),
+                )
+            }
+        }
+
+        val targetRaw = decoded.opt("targetEndTime")
+        val targetEndTime = when (targetRaw) {
+            is Number -> targetRaw.toLong().takeIf { it > 0L }
+            is String -> targetRaw.toLongOrNull()?.takeIf { it > 0L }
+            else -> null
+        }
+
+        val durSec = decoded.optInt("durationSeconds", 3600).coerceIn(60, 14_400)
+        return RemoteLiveTimer(
+            active = decoded.optBoolean("active", false),
+            running = decoded.optBoolean("running", false),
+            mode = decoded.optString("mode", "oneHour"),
+            taskId = if (decoded.isNull("taskId")) null else decoded.optString("taskId").takeIf { it.isNotBlank() && it != "null" },
+            taskTitle = decoded.optString("taskTitle", "1 Hr Deep Work").ifBlank { "1 Hr Deep Work" },
+            flowId = if (decoded.isNull("flowId")) null else decoded.optString("flowId").takeIf { it.isNotBlank() && it != "null" },
+            durationSeconds = durSec,
+            secondsLeft = decoded.optInt("secondsLeft", durSec).coerceAtLeast(0),
+            targetEndTime = targetEndTime,
+            extendedMinutes = decoded.optInt("extendedMinutes", 0).coerceAtLeast(0),
+            autoCompleted = decoded.optBoolean("autoCompleted", false),
+            pausedTasks = pausedMap,
+            sourceClientId = decoded.optString("sourceClientId", ""),
+            updateTime = updateTime,
+            updatedAtMs = decoded.optLong("updatedAtMs", 0L),
+        )
     }
 
     private fun createFlowDoc(session: PairedSession, idToken: String, flow: OneHourFlow) {
