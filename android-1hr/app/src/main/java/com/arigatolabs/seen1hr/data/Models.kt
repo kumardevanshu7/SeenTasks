@@ -100,6 +100,7 @@ data class RemoteLiveTimer(
     val taskId: String?,
     val taskTitle: String,
     val flowId: String?,
+    val sessionId: String? = null,
     val durationSeconds: Int,
     val secondsLeft: Int,
     val targetEndTime: Long?,

@@ -19,6 +19,46 @@ function sessionDoc(uid, sessionId) {
   return doc(db, "users", uid, "focusSessions", sessionId);
 }
 
+export function dedupeFocusSessions(rawList = []) {
+  if (!Array.isArray(rawList) || rawList.length <= 1) return Array.isArray(rawList) ? rawList : [];
+  const parseMs = (iso) => {
+    const t = iso ? Date.parse(iso) : 0;
+    return Number.isFinite(t) ? t : 0;
+  };
+  const sameTask = (a, b) => {
+    if (a?.taskId && b?.taskId) return a.taskId === b.taskId;
+    return String(a?.taskTitle || "").trim().toLowerCase() === String(b?.taskTitle || "").trim().toLowerCase();
+  };
+  const prioritized = [...rawList].sort((a, b) => {
+    const totDiff = (Number(b.totalMinutes) || 0) - (Number(a.totalMinutes) || 0);
+    if (totDiff !== 0) return totDiff;
+    const extDiff = (Number(b.extendedMinutes) || 0) - (Number(a.extendedMinutes) || 0);
+    if (extDiff !== 0) return extDiff;
+    return parseMs(b.completedAt) - parseMs(a.completedAt);
+  });
+  const kept = [];
+  prioritized.forEach((cand) => {
+    const candMs = parseMs(cand.completedAt);
+    const isDup = kept.some((k) => {
+      if (k.id === cand.id) return true;
+      if ((k.dateKey || "") !== (cand.dateKey || "") || !sameTask(k, cand)) return false;
+      const kMs = parseMs(k.completedAt);
+      const nearSame = Math.abs(kMs - candMs) <= 180_000;
+      const kExt = Number(k.extendedMinutes) || 0;
+      const candExt = Number(cand.extendedMinutes) || 0;
+      const eclipsedBase =
+        kExt > 0 &&
+        candExt === 0 &&
+        Number(k.durationMinutes) === Number(cand.durationMinutes) &&
+        candMs >= kMs - (kExt + 25) * 60_000 &&
+        candMs <= kMs + 180_000;
+      return nearSame || eclipsedBase;
+    });
+    if (!isDup) kept.push(cand);
+  });
+  return kept.sort((a, b) => parseMs(b.completedAt) - parseMs(a.completedAt));
+}
+
 export async function upsertFocusSession(uid, session) {
   if (!uid || !session?.id) return;
   const ref = sessionDoc(uid, session.id);
@@ -46,7 +86,7 @@ export async function fetchFocusSessions(uid) {
     const data = d.data();
     if (data?.id) list.push(data);
   });
-  return list.sort((a, b) => (b.completedAt || "").localeCompare(a.completedAt || ""));
+  return dedupeFocusSessions(list);
 }
 
 export async function removeFocusSessionDoc(uid, sessionId) {
@@ -87,9 +127,8 @@ export function listenFocusSessions(uid, onData, onError) {
         const data = d.data();
         if (data?.id) list.push(data);
       });
-      // Sort descending by completedAt
-      list.sort((a, b) => (b.completedAt || "").localeCompare(a.completedAt || ""));
-      onData(list);
+      // Sort descending by completedAt & collapse duplicates
+      onData(dedupeFocusSessions(list));
     },
     (err) => {
       console.warn("Focus sessions listener error:", err);

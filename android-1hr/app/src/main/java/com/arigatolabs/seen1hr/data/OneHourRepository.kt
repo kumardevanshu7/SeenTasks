@@ -179,6 +179,7 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
                     put("taskId", FirestoreCodec.encodeValue(timer.taskId))
                     put("taskTitle", FirestoreCodec.encodeValue(timer.taskTitle))
                     put("flowId", FirestoreCodec.encodeValue(timer.flowId))
+                    put("sessionId", FirestoreCodec.encodeValue(timer.sessionId))
                     put("durationSeconds", FirestoreCodec.encodeValue(timer.durationSeconds))
                     put("secondsLeft", FirestoreCodec.encodeValue(timer.secondsLeft))
                     put("targetEndTime", FirestoreCodec.encodeValue(if (timer.running) timer.endTimeMs else null))
@@ -258,7 +259,7 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
                             )
                         )
                     }
-                    Result.success(list.sortedByDescending { it.completedAt })
+                    Result.success(dedupeFocusSessions(list.sortedByDescending { it.completedAt }))
                 }
             } catch (e: Exception) {
                 Result.failure(e)
@@ -346,6 +347,7 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
             taskId = if (decoded.isNull("taskId")) null else decoded.optString("taskId").takeIf { it.isNotBlank() && it != "null" },
             taskTitle = decoded.optString("taskTitle", "1 Hr Deep Work").ifBlank { "1 Hr Deep Work" },
             flowId = if (decoded.isNull("flowId")) null else decoded.optString("flowId").takeIf { it.isNotBlank() && it != "null" },
+            sessionId = if (decoded.isNull("sessionId")) null else decoded.optString("sessionId").takeIf { it.isNotBlank() && it != "null" },
             durationSeconds = durSec,
             secondsLeft = decoded.optInt("secondsLeft", durSec).coerceAtLeast(0),
             targetEndTime = targetEndTime,
@@ -538,5 +540,54 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
 
         fun activeStepsToday(flow: OneHourFlow, today: String): List<OneHourStep> =
             flow.steps.filter { it.dateKey == today || !it.done }
+
+        /**
+         * Collapses duplicate session writes caused by multi-device timer sync or un-updated
+         * base records followed by an extended finish of the same session.
+         */
+        fun dedupeFocusSessions(rawList: List<FocusSessionRecord>): List<FocusSessionRecord> {
+            if (rawList.size <= 1) return rawList
+
+            fun parseMs(iso: String?): Long = try {
+                if (iso.isNullOrBlank()) 0L else Instant.parse(iso).toEpochMilli()
+            } catch (_: Exception) {
+                0L
+            }
+
+            fun sameTask(a: FocusSessionRecord, b: FocusSessionRecord): Boolean {
+                if (!a.taskId.isNullOrBlank() && !b.taskId.isNullOrBlank()) {
+                    return a.taskId == b.taskId
+                }
+                return a.taskTitle.trim().equals(b.taskTitle.trim(), ignoreCase = true)
+            }
+
+            // Sort richest/extended records first so base un-extended shadows merge cleanly
+            val prioritized = rawList.sortedWith(
+                compareByDescending<FocusSessionRecord> { it.totalMinutes }
+                    .thenByDescending { it.extendedMinutes }
+                    .thenByDescending { parseMs(it.completedAt) }
+            )
+
+            val kept = mutableListOf<FocusSessionRecord>()
+            for (cand in prioritized) {
+                val candMs = parseMs(cand.completedAt)
+                val isDup = kept.any { k ->
+                    if (k.id == cand.id) return@any true
+                    if (k.dateKey != cand.dateKey || !sameTask(k, cand)) return@any false
+
+                    val kMs = parseMs(k.completedAt)
+                    val nearSameFinish = kotlin.math.abs(kMs - candMs) <= 180_000L
+                    val eclipsedBaseOfExtended = k.extendedMinutes > 0 &&
+                        cand.extendedMinutes == 0 &&
+                        k.durationMinutes == cand.durationMinutes &&
+                        candMs in (kMs - (k.extendedMinutes + 25) * 60_000L)..(kMs + 180_000L)
+
+                    nearSameFinish || eclipsedBaseOfExtended
+                }
+                if (!isDup) kept.add(cand)
+            }
+
+            return kept.sortedByDescending { parseMs(it.completedAt) }
+        }
     }
 }

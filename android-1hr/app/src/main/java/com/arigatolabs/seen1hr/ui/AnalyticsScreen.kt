@@ -65,10 +65,11 @@ fun AnalyticsScreen(
     sessions: List<FocusSessionRecord>,
 ) {
     val metrics = remember(flow, sessions, todayKey) {
-        val totalMinutes = sessions.sumOf { it.totalMinutes }
-        val todayMinutes = sessions.filter { it.dateKey == todayKey }.sumOf { it.totalMinutes }
-        val extendedCount = sessions.count { it.extendedMinutes > 0 }
-        val avgMinutes = if (sessions.isEmpty()) 0 else totalMinutes / sessions.size
+        val cleanSessions = OneHourRepository.dedupeFocusSessions(sessions)
+        val totalMinutes = cleanSessions.sumOf { it.totalMinutes }
+        val todayMinutes = cleanSessions.filter { it.dateKey == todayKey }.sumOf { it.totalMinutes }
+        val extendedCount = cleanSessions.count { it.extendedMinutes > 0 }
+        val avgMinutes = if (cleanSessions.isEmpty()) 0 else totalMinutes / cleanSessions.size
 
         val activeTodaySteps = if (flow == null) emptyList() else OneHourRepository.activeStepsToday(flow, todayKey)
         val todayDone = activeTodaySteps.count { it.done }
@@ -76,7 +77,7 @@ fun AnalyticsScreen(
         val todayCompletionPct = if (todayTotal == 0) 0 else (todayDone * 100) / todayTotal
 
         val activeDates = buildSet {
-            sessions.forEach { if (it.dateKey.isNotBlank()) add(it.dateKey) }
+            cleanSessions.forEach { if (it.dateKey.isNotBlank()) add(it.dateKey) }
             flow?.steps?.filter { it.done }?.forEach { st ->
                 val dk = st.dateKey ?: st.completedAt?.takeIf { it.length >= 10 }?.substring(0, 10)
                 if (!dk.isNullOrBlank()) add(dk)
@@ -98,12 +99,12 @@ fun AnalyticsScreen(
         val last7Days = (6 downTo 0).map { offset ->
             val d = todayDate.minusDays(offset.toLong())
             val key = d.toString()
-            val mins = sessions.filter { it.dateKey == key }.sumOf { it.totalMinutes }
+            val mins = cleanSessions.filter { it.dateKey == key }.sumOf { it.totalMinutes }
             val label = if (offset == 0) "Today" else d.format(DateTimeFormatter.ofPattern("EEE")).take(3)
             DayBarMetric(key, label, mins)
         }
 
-        val topTasks = sessions
+        val topTasks = cleanSessions
             .groupBy { it.taskTitle.trim().ifBlank { "1 Hr Deep Work" } }
             .map { (title, list) ->
                 TaskBreakdownMetric(
@@ -118,7 +119,7 @@ fun AnalyticsScreen(
         object {
             val totalMinutes = totalMinutes
             val todayMinutes = todayMinutes
-            val sessionCount = sessions.size
+            val sessionCount = cleanSessions.size
             val extendedCount = extendedCount
             val avgMinutes = avgMinutes
             val streakDays = streak

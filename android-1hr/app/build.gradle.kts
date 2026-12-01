@@ -11,8 +11,8 @@ android {
         applicationId = "com.arigatolabs.seen1hr"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.5.2"
+        versionCode = 13
+        versionName = "1.5.3"
     }
 
     buildTypes {

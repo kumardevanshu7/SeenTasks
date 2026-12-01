@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "1.5.2",
+  "versionCode": 13,
+  "versionName": "1.5.3",
   "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
-  "notes": "Auto midnight rollover at 12:00 AM shifts unfinished tasks to the next day with a Shifted label",
-  "updatedAt": "2026-12-01T18:38:00Z"
+  "notes": "Deduplicated Focus Logs & Analytics + collapsible day cards with arrow toggle in Logs",
+  "updatedAt": "2026-12-01T19:53:00Z"
 }

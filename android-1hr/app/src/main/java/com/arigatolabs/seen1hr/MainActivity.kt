@@ -207,6 +207,7 @@ class MainActivity : ComponentActivity() {
                         taskId = remote.taskId,
                         taskTitle = remote.taskTitle,
                         flowId = remote.flowId,
+                        sessionId = remote.sessionId ?: if (remote.taskId == timer.taskId) timer.sessionId else null,
                         pausedTasks = remote.pausedTasks,
                     )
                     persistTimerLocal(updated)
@@ -475,7 +476,9 @@ class MainActivity : ComponentActivity() {
 
                 suspend fun saveFocusRecord(record: FocusSessionRecord) {
                     val activeSession = session ?: return
-                    sessions = listOf(record) + sessions.filterNot { it.id == record.id }
+                    sessions = OneHourRepository.dedupeFocusSessions(
+                        listOf(record) + sessions.filterNot { it.id == record.id }
+                    )
                     val idToken = authManager.getValidIdToken(activeSession).getOrNull() ?: return
                     repository.upsertFocusSession(activeSession, idToken, record)
                 }
@@ -497,6 +500,7 @@ class MainActivity : ComponentActivity() {
 
                 suspend fun handleNaturalTimerZero() {
                     val current = timer
+                    if (current.completed && current.secondsLeft <= 0 && !current.running) return
                     val currentFlow = flow
                     val nowIso = Instant.now().toString()
                     val today = repository.todayDateKey()

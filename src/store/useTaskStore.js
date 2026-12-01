@@ -491,7 +491,7 @@ export const useTaskStore = create(
           durationSeconds: normalized.durationSeconds,
           secondsLeft: computedLeft,
           targetEndTime: normalized.running && computedLeft > 0 ? normalized.targetEndTime : null,
-          sessionId: null,
+          sessionId: normalized.sessionId || null,
           extendedMinutes: normalized.extendedMinutes,
           autoCompleted: normalized.autoCompleted || (normalized.running && computedLeft <= 0),
         };

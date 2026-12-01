@@ -1,5 +1,13 @@
 package com.arigatolabs.seen1hr.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -34,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arigatolabs.seen1hr.data.FocusSessionRecord
 import com.arigatolabs.seen1hr.data.OneHourFlow
+import com.arigatolabs.seen1hr.data.OneHourRepository
 import com.arigatolabs.seen1hr.data.PairedSession
 import java.time.Instant
 import java.time.LocalDate
@@ -104,9 +115,12 @@ fun LogsScreen(
     sessions: List<FocusSessionRecord>,
 ) {
     var selectedDateFilter by remember { mutableStateOf<String?>(null) }
+    // Every day card starts collapsed (unexpanded); tap header/arrow to expand smoothly
+    var expandedDates by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val dayGroups = remember(flow, sessions, todayKey) {
-        val sessionsByDay = sessions.groupBy { it.dateKey.ifBlank { todayKey } }
+        val cleanSessions = OneHourRepository.dedupeFocusSessions(sessions)
+        val sessionsByDay = cleanSessions.groupBy { it.dateKey.ifBlank { todayKey } }
         val doneStepsByDay = (flow?.steps ?: emptyList())
             .filter { it.done }
             .groupBy { step ->
@@ -266,7 +280,18 @@ fun LogsScreen(
             }
         } else {
             items(visibleGroups, key = { it.dateKey }) { group ->
-                MinimalDayCard(group = group)
+                val isExpanded = group.dateKey in expandedDates
+                MinimalDayCard(
+                    group = group,
+                    expanded = isExpanded,
+                    onToggleExpand = {
+                        expandedDates = if (isExpanded) {
+                            expandedDates - group.dateKey
+                        } else {
+                            expandedDates + group.dateKey
+                        }
+                    },
+                )
             }
         }
 
@@ -301,24 +326,36 @@ private fun MinimalDateChip(
 }
 
 @Composable
-private fun MinimalDayCard(group: MinimalDayLogGroup) {
+private fun MinimalDayCard(
+    group: MinimalDayLogGroup,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "dayExpandArrow",
+    )
+
     Surface(
         color = SeenColors.SurfaceSoft,
         border = BorderStroke(1.dp, SeenColors.Hairline),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(vertical = 12.dp)) {
+        Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
                 ) {
                     Text(
                         text = group.displayLabel,
@@ -332,82 +369,103 @@ private fun MinimalDayCard(group: MinimalDayLogGroup) {
                         color = SeenColors.Muted,
                     )
                 }
-                Text(
-                    text = if (group.totalMinutes > 0) {
-                        "${group.entries.size} · ${formatMinutesCompact(group.totalMinutes)}"
-                    } else {
-                        "${group.entries.size} done"
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = SeenColors.PrimaryActive,
-                )
-            }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = SeenColors.Hairline, thickness = 1.dp)
-
-            group.entries.forEachIndexed { idx, entry ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
+                    Text(
+                        text = if (group.totalMinutes > 0) {
+                            "${group.entries.size} · ${formatMinutesCompact(group.totalMinutes)}"
+                        } else {
+                            "${group.entries.size} done"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SeenColors.PrimaryActive,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = SeenColors.Muted,
                         modifier = Modifier
                             .size(20.dp)
-                            .clip(CircleShape)
-                            .background(SeenColors.SuccessBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = SeenColors.SuccessText,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
+                            .rotate(arrowRotation),
+                    )
+                }
+            }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = entry.title,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = SeenColors.Ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = entry.subtitle,
-                            fontSize = 11.sp,
-                            color = if (entry.isExtended) Color(0xFFB45309) else SeenColors.Muted,
-                        )
-                    }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
+            ) {
+                Column {
+                    HorizontalDivider(color = SeenColors.Hairline, thickness = 1.dp)
 
-                    if (entry.durationLabel != null) {
-                        Surface(
-                            color = if (entry.isExtended) Color(0xFFFFEDD5) else SeenColors.Canvas,
-                            border = BorderStroke(1.dp, SeenColors.Hairline),
-                            shape = RoundedCornerShape(999.dp),
+                    group.entries.forEachIndexed { idx, entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(
-                                text = entry.durationLabel,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (entry.isExtended) Color(0xFF9A3412) else SeenColors.Ink,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(SeenColors.SuccessBg),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = SeenColors.SuccessText,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = SeenColors.Ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = entry.subtitle,
+                                    fontSize = 11.sp,
+                                    color = if (entry.isExtended) Color(0xFFB45309) else SeenColors.Muted,
+                                )
+                            }
+
+                            if (entry.durationLabel != null) {
+                                Surface(
+                                    color = if (entry.isExtended) Color(0xFFFFEDD5) else SeenColors.Canvas,
+                                    border = BorderStroke(1.dp, SeenColors.Hairline),
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text(
+                                        text = entry.durationLabel,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (entry.isExtended) Color(0xFF9A3412) else SeenColors.Ink,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (idx < group.entries.lastIndex) {
+                            HorizontalDivider(
+                                color = SeenColors.Hairline.copy(alpha = 0.7f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp),
                             )
                         }
                     }
-                }
-                if (idx < group.entries.lastIndex) {
-                    HorizontalDivider(
-                        color = SeenColors.Hairline.copy(alpha = 0.7f),
-                        thickness = 1.dp,
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                    )
                 }
             }
         }

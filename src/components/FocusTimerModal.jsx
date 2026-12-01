@@ -153,11 +153,15 @@ export default function FocusTimerModal({ open, onClose }) {
       const remaining = Math.max(0, Math.ceil((targetEnd - Date.now()) / 1000));
 
       if (remaining <= 0) {
+        const state = useTaskStore.getState();
+        const curTimer = state.focusTimer || {};
+        if (curTimer.autoCompleted && curTimer.sessionId && (curTimer.secondsLeft ?? 0) <= 0) {
+          setFocusTimer({ running: false, secondsLeft: 0, targetEndTime: null });
+          return;
+        }
         if (soundEnabled) playChimeSound();
         triggerConfetti();
 
-        const state = useTaskStore.getState();
-        const curTimer = state.focusTimer || {};
         const { taskId, flowId, mode, taskTitle, sessionId, extendedMinutes } = curTimer;
 
         if (taskId) {
