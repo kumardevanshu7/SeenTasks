@@ -29,6 +29,7 @@ data class OneHourStep(
     val daysOfWeek: List<Int>? = null,
     val categoryId: String = "cat-main",
     val dateKey: String? = null,
+    val carriedFrom: String? = null,
     val isMandatory: Boolean = false,
 )
 

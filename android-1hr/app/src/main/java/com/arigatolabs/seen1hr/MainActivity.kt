@@ -94,7 +94,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.UUID
 
 private enum class AppTab(val label: String) {
@@ -140,6 +143,7 @@ class MainActivity : ComponentActivity() {
                 var isOfflineWaiting by remember { mutableStateOf(false) }
                 var syncError by remember { mutableStateOf<String?>(null) }
                 var lastSyncedLabel by remember { mutableStateOf("Synced") }
+                var todayKey by remember { mutableStateOf(repository.todayDateKey()) }
                 var timer by remember { mutableStateOf(TimerPersistence.decode(authManager.loadTimerStateJson())) }
 
                 val flowWriteMutex = remember { Mutex() }
@@ -420,9 +424,21 @@ class MainActivity : ComponentActivity() {
 
                         // Guard against overwriting an optimistic Add / Delete / Toggle with an older in-flight GET
                         flowRes.onSuccess { fetched ->
+                            val freshDay = repository.todayDateKey()
+                            if (freshDay != todayKey) todayKey = freshDay
+                            val (rolled, rolledChanged) = OneHourRepository.rollOverIfNeeded(fetched, freshDay)
                             val cooldownOver = System.currentTimeMillis() - lastFlowMutationMs >= 2_500L
                             if (!flowWriteMutex.isLocked && flowMutationVersion == versionBeforeFetch && (flow == null || cooldownOver)) {
-                                flow = fetched
+                                flow = rolled
+                                if (rolledChanged) {
+                                    flowMutationVersion += 1L
+                                    lastFlowMutationMs = System.currentTimeMillis()
+                                    scope.launch {
+                                        flowWriteMutex.withLock {
+                                            pushLatestFlowUnderLock()
+                                        }
+                                    }
+                                }
                             }
                         }
                         sessRes.onSuccess { fetchedList -> sessions = fetchedList }
@@ -590,6 +606,20 @@ class MainActivity : ComponentActivity() {
                     saveFocusRecord(updatedRec)
                 }
 
+                // Watch local midnight (12:00 AM) and shift incomplete tasks to the next day with carried label
+                LaunchedEffect(todayKey) {
+                    val nowDt = LocalDateTime.now()
+                    val nextMidnight = LocalDate.now().plusDays(1).atStartOfDay()
+                    val waitMs = Duration.between(nowDt, nextMidnight).toMillis().coerceAtLeast(1_000L) + 400L
+                    delay(waitMs)
+                    val freshDay = repository.todayDateKey()
+                    todayKey = freshDay
+                    flow?.let { cur ->
+                        val (rolled, changed) = OneHourRepository.rollOverIfNeeded(cur, freshDay)
+                        if (changed) mutateFlow { rolled }
+                    }
+                }
+
                 // Startup OTA check + Just-Updated celebration check
                 LaunchedEffect(Unit) {
                     val prevCode = authManager.getLastLaunchedVersionCode()
@@ -616,6 +646,14 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner, session?.uid, session?.hashDigest) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
+                            val freshDay = repository.todayDateKey()
+                            if (freshDay != todayKey) {
+                                todayKey = freshDay
+                                flow?.let { cur ->
+                                    val (rolled, changed) = OneHourRepository.rollOverIfNeeded(cur, freshDay)
+                                    if (changed) mutateFlow { rolled }
+                                }
+                            }
                             val active = session
                             if (active != null) {
                                 scope.launch {
@@ -733,7 +771,6 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 } else {
-                    val todayKey = repository.todayDateKey()
                     Column(
                         modifier = Modifier
                             .fillMaxSize()

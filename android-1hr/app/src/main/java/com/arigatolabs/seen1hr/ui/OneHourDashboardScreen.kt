@@ -57,6 +57,22 @@ import com.arigatolabs.seen1hr.data.OneHourRepository
 import com.arigatolabs.seen1hr.data.OneHourStep
 import com.arigatolabs.seen1hr.data.PairedSession
 import com.arigatolabs.seen1hr.data.TimerUiState
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private fun formatCarriedBadge(carriedDate: String, todayKey: String): String {
+    return try {
+        val yesterday = LocalDate.parse(todayKey).minusDays(1).toString()
+        if (carriedDate == yesterday) {
+            "Shifted · Yesterday"
+        } else {
+            val formatted = LocalDate.parse(carriedDate).format(DateTimeFormatter.ofPattern("MMM d"))
+            "Shifted · $formatted"
+        }
+    } catch (_: Exception) {
+        "Shifted · $carriedDate"
+    }
+}
 
 @Composable
 fun OneHourDashboardScreen(
@@ -320,6 +336,7 @@ fun OneHourDashboardScreen(
 
                                 MinimalTaskRow(
                                     step = step,
+                                    todayKey = todayKey,
                                     isRunningHere = isRunningHere,
                                     extendedMinutesHere = if (isCurrentTask) timer.extendedMinutes else 0,
                                     runningSecondsLeft = if (isRunningHere) timer.secondsLeft else null,
@@ -379,6 +396,7 @@ fun OneHourDashboardScreen(
 @Composable
 private fun MinimalTaskRow(
     step: OneHourStep,
+    todayKey: String,
     isRunningHere: Boolean,
     extendedMinutesHere: Int,
     runningSecondsLeft: Int?,
@@ -388,6 +406,12 @@ private fun MinimalTaskRow(
     onDelete: () -> Unit,
 ) {
     val isExtendedActive = isRunningHere && extendedMinutesHere > 0
+    val carriedDate = step.carriedFrom ?: step.dateKey?.takeIf { it < todayKey }
+    val shiftedLabel = if (!step.done && carriedDate != null) {
+        formatCarriedBadge(carriedDate, todayKey)
+    } else {
+        null
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -418,6 +442,7 @@ private fun MinimalTaskRow(
             modifier = Modifier
                 .weight(1f)
                 .clickable(onClick = onToggleDone),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = step.title,
@@ -435,16 +460,37 @@ private fun MinimalTaskRow(
                 step.done -> "Done"
                 else -> null
             }
-            if (subText != null) {
-                Text(
-                    text = subText,
-                    fontSize = 11.sp,
-                    color = when {
-                        isExtendedActive -> Color(0xFFB45309)
-                        isRunningHere -> SeenColors.PrimaryActive
-                        else -> SeenColors.Muted
-                    },
-                )
+            if (subText != null || shiftedLabel != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (subText != null) {
+                        Text(
+                            text = subText,
+                            fontSize = 11.sp,
+                            color = when {
+                                isExtendedActive -> Color(0xFFB45309)
+                                isRunningHere -> SeenColors.PrimaryActive
+                                else -> SeenColors.Muted
+                            },
+                        )
+                    }
+                    if (shiftedLabel != null) {
+                        Surface(
+                            color = Color(0xFFFFF3E0),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = shiftedLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFB45309),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 

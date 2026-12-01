@@ -5,7 +5,7 @@ import OnePasswordGate from "../components/OnePasswordGate";
 import DateStrip from "../components/DateStrip";
 import RepeatCadencePicker from "../components/RepeatCadencePicker";
 import { useTaskStore } from "../store/useTaskStore";
-import { DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, FLOW_COLOR_CATEGORIES, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, get1HrTaskSuggestions, getStepCadenceLabel, getStepCadenceShortBadge, getStepNextActiveDay, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
+import { DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, FLOW_COLOR_CATEGORIES, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, formatCarriedFromLabel, get1HrTaskSuggestions, getStepCadenceLabel, getStepCadenceShortBadge, getStepNextActiveDay, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
 import { labelColorInk } from "../lib/quickTaskService";
 import { calculateDayCount, daysBetween, formatFriendly, todayKey, toKey } from "../lib/date";
 import { playTickSound, triggerConfetti } from "../lib/audioConfetti";
@@ -941,6 +941,11 @@ export default function FlowPage() {
                 >
                   <Repeat size={10} />
                   <span>{getStepCadenceShortBadge(step)}</span>
+                </span>
+              )}
+              {is1HrFlow && formatCarriedFromLabel(step, day) && (
+                <span className="flow-step-shifted-badge">
+                  {formatCarriedFromLabel(step, day)}
                 </span>
               )}
               {isEveryday && !isArchived && !isViewingToday && (

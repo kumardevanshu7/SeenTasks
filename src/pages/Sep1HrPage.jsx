@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { useTaskStore } from "../store/useTaskStore";
-import { activeFlowSteps, flowProgress, is1HrWorkFlow } from "../lib/flowService";
+import { activeFlowSteps, flowProgress, formatCarriedFromLabel, is1HrWorkFlow } from "../lib/flowService";
 import { todayKey } from "../lib/date";
 import {
   SEP_1HR_APK_URL,
@@ -493,13 +493,19 @@ export default function Sep1HrPage() {
               </p>
             ) : (
               <ul className="sep1hr-task-list">
-                {oneHourSteps.slice(0, 8).map((step) => (
-                  <li key={step.id} className={step.done ? "is-done" : ""}>
-                    <span className="sep1hr-task-dot" aria-hidden="true" />
-                    <span className="sep1hr-task-title">{step.title}</span>
-                    <em>{step.done ? "Done" : "Open"}</em>
-                  </li>
-                ))}
+                {oneHourSteps.slice(0, 8).map((step) => {
+                  const shiftedBadge = formatCarriedFromLabel(step, today);
+                  return (
+                    <li key={step.id} className={step.done ? "is-done" : ""}>
+                      <span className="sep1hr-task-dot" aria-hidden="true" />
+                      <span className="sep1hr-task-title">{step.title}</span>
+                      {shiftedBadge ? (
+                        <span className="sep1hr-shifted-badge">{shiftedBadge}</span>
+                      ) : null}
+                      <em>{step.done ? "Done" : "Open"}</em>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

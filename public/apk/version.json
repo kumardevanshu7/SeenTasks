@@ -1,7 +1,7 @@
 {
-  "versionCode": 11,
-  "versionName": "1.5.1",
+  "versionCode": 12,
+  "versionName": "1.5.2",
   "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
-  "notes": "Extend by dragging dial ring or chips + smooth animated live progress ring in Extended Mode",
-  "updatedAt": "2026-12-01T20:32:00Z"
+  "notes": "Auto midnight rollover at 12:00 AM shifts unfinished tasks to the next day with a Shifted label",
+  "updatedAt": "2026-12-01T18:38:00Z"
 }

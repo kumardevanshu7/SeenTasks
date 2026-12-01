@@ -438,6 +438,7 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
                     daysOfWeek = days,
                     categoryId = s.optString("categoryId").ifBlank { categories.first().id },
                     dateKey = s.optString("dateKey").takeIf { it.isNotBlank() && it != "null" },
+                    carriedFrom = s.optString("carriedFrom").takeIf { it.isNotBlank() && it != "null" },
                     isMandatory = s.optBoolean("isMandatory", false),
                 )
             )
@@ -480,6 +481,7 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
         "daysOfWeek" to step.daysOfWeek,
         "categoryId" to step.categoryId,
         "dateKey" to step.dateKey,
+        "carriedFrom" to step.carriedFrom,
         "isMandatory" to step.isMandatory,
     )
 
@@ -490,7 +492,51 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
             return normalized == "1 hr work" || normalized == "1hr work" || normalized == "1 hour work"
         }
 
+        fun rollOverIfNeeded(flow: OneHourFlow, today: String): Pair<OneHourFlow, Boolean> {
+            val prevFlowDay = flow.dayKey
+            val needsRoll = prevFlowDay != today ||
+                flow.steps.any { it.dateKey != today }
+            if (!needsRoll) return flow to false
+
+            val mergedBank = LinkedHashSet(flow.taskBank)
+            flow.steps.forEach { st ->
+                val clean = st.title.trim()
+                if (clean.isNotEmpty()) mergedBank.add(clean)
+            }
+
+            val fallbackYesterday = try {
+                LocalDate.parse(today).minusDays(1).toString()
+            } catch (_: Exception) {
+                prevFlowDay
+            }
+
+            // Keep today's steps + incomplete previous-day steps shifted to today with carriedFrom label
+            val rolledSteps = flow.steps
+                .filter { it.dateKey == today || it.dateKey == null || !it.done }
+                .map { st ->
+                    val pastDate = st.dateKey?.takeIf { it < today }
+                        ?: prevFlowDay?.takeIf { it < today }
+                    val isCarried = !st.done && (pastDate != null)
+                    val nextCarriedFrom = if (isCarried) {
+                        st.carriedFrom ?: pastDate ?: fallbackYesterday
+                    } else {
+                        st.carriedFrom
+                    }
+                    st.copy(
+                        dateKey = today,
+                        carriedFrom = nextCarriedFrom,
+                    )
+                }
+
+            val nextFlow = flow.copy(
+                steps = rolledSteps,
+                taskBank = mergedBank.take(150),
+                dayKey = today,
+            )
+            return nextFlow to (nextFlow != flow)
+        }
+
         fun activeStepsToday(flow: OneHourFlow, today: String): List<OneHourStep> =
-            flow.steps.filter { it.dateKey == today || it.dateKey == null || !it.done }
+            flow.steps.filter { it.dateKey == today || !it.done }
     }
 }
