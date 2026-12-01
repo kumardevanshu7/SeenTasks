@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, CheckSquare, ClipboardList, Command, GitBranch, LogOut, Menu, Plus, Settings, Smartphone, Timer, Trash2, TrendingUp, Users, X } from "lucide-react";
+import { BookOpen, Check, CheckSquare, ChevronDown, ClipboardList, Command, Copy, GitBranch, LogOut, Mail, Menu, Plus, Settings, Smartphone, Timer, Trash2, TrendingUp, Users, X } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { useAuth } from "../hooks/useAuth";
 import Logo from "./Logo";
@@ -16,6 +16,8 @@ function warm(path) {
 export default function Navbar() {
   const [open, setOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [emailCopied, setEmailCopied] = useState(false);
 
   useEffect(() => {
     const onOpenTimer = () => setTimerOpen(true);
@@ -75,7 +77,20 @@ export default function Navbar() {
   const requestCount = useTaskStore((state) => state.incomingRequests.length);
   const displayName = profile?.displayName || user?.displayName || "Your workspace";
   const username = profile?.username ? `@${profile.username}` : "Personal focus system";
+  const userEmail = user?.email || profile?.email || "";
   const initial = displayName.charAt(0).toUpperCase();
+
+  async function handleCopyEmail(e) {
+    e.stopPropagation();
+    if (!userEmail) return;
+    try {
+      await navigator.clipboard.writeText(userEmail);
+      setEmailCopied(true);
+      window.setTimeout(() => setEmailCopied(false), 1800);
+    } catch {
+      // Ignore clipboard permission failure
+    }
+  }
 
   const linkClass = ({ isActive }) => `side-link${isActive ? " side-link-active" : ""}`;
   const warmProps = (path) => ({
@@ -111,9 +126,43 @@ export default function Navbar() {
           <button className="sidebar-close" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={18} /></button>
         </div>
 
-        <div className="profile-card">
-          {user?.photoURL ? <img className="avatar avatar-photo" src={user.photoURL} alt="" referrerPolicy="no-referrer" decoding="async" /> : <span className="avatar">{initial}</span>}
-          <span className="profile-copy"><strong title={displayName}>{displayName}</strong><small title={username}>{username}</small></span>
+        <div className="profile-card-wrap">
+          <button
+            type="button"
+            className={`profile-card profile-card-btn${profileOpen ? " is-open" : ""}`}
+            onClick={() => setProfileOpen((v) => !v)}
+            aria-expanded={profileOpen}
+            title="Click to see signed-in email"
+          >
+            {user?.photoURL ? <img className="avatar avatar-photo" src={user.photoURL} alt="" referrerPolicy="no-referrer" decoding="async" /> : <span className="avatar">{initial}</span>}
+            <span className="profile-copy"><strong title={displayName}>{displayName}</strong><small title={username}>{username}</small></span>
+            <ChevronDown size={15} className={`profile-chevron${profileOpen ? " is-open" : ""}`} aria-hidden="true" />
+          </button>
+
+          {profileOpen && (
+            <div className="profile-email-panel" role="region" aria-label="Account email">
+              <div className="profile-email-label">
+                <Mail size={13} />
+                <span>Signed-in email</span>
+              </div>
+              <div className="profile-email-row">
+                <span className="profile-email-value" title={userEmail || "No email available"}>
+                  {userEmail || "No email linked"}
+                </span>
+                {userEmail && (
+                  <button
+                    type="button"
+                    className="profile-email-copy"
+                    onClick={handleCopyEmail}
+                    aria-label="Copy email"
+                    title="Copy email"
+                  >
+                    {emailCopied ? <Check size={13} /> : <Copy size={13} />}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         <button className="add-task-button" onClick={openComposer}><Plus size={17} /> Add task</button>

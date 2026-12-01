@@ -9740,3 +9740,91 @@ p.guide-demo-caption {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Sidebar Clickable Profile Card Email Reveal ────────────────────── */
+.profile-card-wrap {
+  margin-bottom: 16px;
+}
+
+.profile-card-wrap .profile-card {
+  margin-bottom: 0;
+}
+
+.profile-card-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.profile-card-btn:hover,
+.profile-card-btn.is-open {
+  background: var(--canvas);
+  border-color: #d6cec2;
+}
+
+.profile-chevron {
+  flex: 0 0 auto;
+  color: var(--muted-soft);
+  transition: transform 0.18s ease, color 0.14s ease;
+}
+
+.profile-card-btn:hover .profile-chevron {
+  color: var(--ink);
+}
+
+.profile-chevron.is-open {
+  transform: rotate(180deg);
+  color: var(--primary);
+}
+
+.profile-email-panel {
+  margin-top: 6px;
+  padding: 10px 11px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--canvas);
+}
+
+.profile-email-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-soft);
+}
+
+.profile-email-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.profile-email-value {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.profile-email-copy {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--surface-card);
+  color: var(--ink);
+}
+
+.profile-email-copy:hover {
+  background: var(--surface-strong);
+}
