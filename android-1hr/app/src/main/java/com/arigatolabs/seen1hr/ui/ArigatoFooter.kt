@@ -4,9 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,79 +41,57 @@ fun ArigatoFooterCard(
     val displayHost = safeUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')
 
     Surface(
-        color = SeenColors.SurfaceCard,
-        border = BorderStroke(1.dp, SeenColors.Hairline),
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.arigato_logo),
-                    contentDescription = "Arigato Labs",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp)),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Arigato Labs · SeenTasks",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SeenColors.Ink,
-                    )
-                    Text(
-                        text = "Built by Kumar Devanshu · v${BuildConfig.VERSION_NAME}",
-                        fontSize = 11.sp,
-                        color = SeenColors.Muted,
-                    )
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
+        color = SeenColors.SurfaceSoft,
+        border = BorderStroke(0.8.dp, SeenColors.Hairline),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                },
-                border = BorderStroke(1.dp, SeenColors.Hairline),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Open Main Site · $displayHost",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = SeenColors.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Open SeenTasks main site",
-                        tint = SeenColors.PrimaryActive,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    context.startActivity(intent)
+                } catch (_: Exception) {
                 }
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.arigato_logo),
+                contentDescription = "Arigato Labs",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Arigato Labs · Kumar Devanshu",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = SeenColors.Ink,
+                )
+                Text(
+                    text = "$displayHost · v${BuildConfig.VERSION_NAME}",
+                    fontSize = 11.sp,
+                    color = SeenColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = "Open SeenTasks web app",
+                tint = SeenColors.PrimaryActive,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

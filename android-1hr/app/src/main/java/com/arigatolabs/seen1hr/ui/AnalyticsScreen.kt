@@ -139,23 +139,16 @@ fun AnalyticsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "1-HR DEEP WORK INSIGHTS",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    color = SeenColors.Muted,
-                )
-                Text(
-                    text = "Focus Analytics",
+                    text = "Analytics",
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Serif,
                     color = SeenColors.Ink,
                 )
                 Text(
-                    text = "Consistency, hours invested, and top focus blocks across desktop & mobile.",
+                    text = "${formatTotalDuration(metrics.totalMinutes)} focused · ${metrics.streakDays}d streak",
                     fontSize = 12.sp,
                     color = SeenColors.Muted,
                 )

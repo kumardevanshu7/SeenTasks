@@ -3,6 +3,7 @@ package com.arigatolabs.seen1hr.data
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -15,12 +16,28 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+data class OtaCheckOutcome(
+    val updateAvailable: OtaReleaseInfo?,
+    val fetchedVersionCode: Int,
+    val fetchedVersionName: String,
+    val sourceLabel: String,
+    val checkedAt: String,
+)
 
 sealed interface OtaUiState {
     data object Hidden : OtaUiState
     data object Checking : OtaUiState
-    data class UpToDate(val currentVersion: String) : OtaUiState
-    data class UpdateAvailable(val info: OtaReleaseInfo) : OtaUiState
+    data class UpToDate(
+        val currentVersion: String,
+        val fetchedCode: Int,
+        val fetchedName: String,
+        val sourceLabel: String,
+        val checkedAt: String,
+    ) : OtaUiState
+    data class UpdateAvailable(val info: OtaReleaseInfo, val sourceLabel: String = "GitHub") : OtaUiState
     data class Downloading(
         val info: OtaReleaseInfo,
         val progressPct: Int,
@@ -35,58 +52,108 @@ sealed interface OtaUiState {
 
 class OtaUpdateManager(private val httpClient: OkHttpClient) {
 
-    suspend fun checkForUpdate(): Result<OtaReleaseInfo?> {
+    private data class ManifestEndpoint(
+        val label: String,
+        val url: String,
+        val acceptHeader: String? = null,
+    )
+
+    suspend fun checkForUpdate(): Result<OtaCheckOutcome> {
         return withContext(Dispatchers.IO) {
             val cb = System.currentTimeMillis()
-            val candidates = listOf(
-                "$GITHUB_RAW_MANIFEST?cb=$cb",
-                "$JSDELIVR_MANIFEST?cb=$cb",
+            val endpoints = listOf(
+                ManifestEndpoint(
+                    label = "GitHub API",
+                    url = "$GITHUB_API_MANIFEST?ref=main&cb=$cb",
+                    acceptHeader = "application/vnd.github.raw+json",
+                ),
+                ManifestEndpoint(
+                    label = "Vercel Live",
+                    url = "$VERCEL_MANIFEST?cb=$cb",
+                ),
+                ManifestEndpoint(
+                    label = "GitHub Raw",
+                    url = "$GITHUB_RAW_MANIFEST?cb=$cb",
+                ),
+                ManifestEndpoint(
+                    label = "jsDelivr",
+                    url = "$JSDELIVR_MANIFEST?cb=$cb",
+                ),
             )
-            var lastErr: Exception? = null
-            for (url in candidates) {
-                try {
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("Cache-Control", "no-cache")
-                        .get()
-                        .build()
 
-                    httpClient.newCall(req).execute().use { resp ->
+            var bestInfo: OtaReleaseInfo? = null
+            var bestSource = ""
+            var lastErr: Exception? = null
+
+            for (ep in endpoints) {
+                try {
+                    val reqBuilder = Request.Builder()
+                        .url(ep.url)
+                        .header("Cache-Control", "no-cache, no-store, max-age=0")
+                        .header("Pragma", "no-cache")
+                        .header("User-Agent", "Seen1hr-OTA/${BuildConfig.VERSION_NAME}")
+                        .get()
+                    if (ep.acceptHeader != null) {
+                        reqBuilder.header("Accept", ep.acceptHeader)
+                    }
+
+                    httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                         if (!resp.isSuccessful) {
-                            lastErr = IllegalStateException("Manifest HTTP ${resp.code}")
+                            lastErr = IllegalStateException("${ep.label} HTTP ${resp.code}")
                             return@use
                         }
                         val body = resp.body?.string().orEmpty().trim()
                         if (!body.startsWith("{")) {
-                            lastErr = IllegalStateException("Invalid manifest format")
+                            lastErr = IllegalStateException("${ep.label} invalid JSON")
                             return@use
                         }
                         val json = JSONObject(body)
                         val remoteCode = json.optInt("versionCode", 0)
                         val remoteName = json.optString("versionName", "").trim()
-                        val apkUrl = json.optString("apkUrl", GITHUB_RAW_APK).trim()
-                            .ifBlank { GITHUB_RAW_APK }
-                        val notes = json.optString("notes", "New update ready from GitHub.").trim()
+                        val apkUrl = json.optString("apkUrl", VERCEL_APK).trim()
+                            .ifBlank { VERCEL_APK }
+                        val notes = json.optString("notes", "New update available.").trim()
                         val updatedAt = json.optString("updatedAt", "").trim()
 
-                        if (remoteCode > BuildConfig.VERSION_CODE && remoteName.isNotEmpty()) {
-                            return@withContext Result.success(
-                                OtaReleaseInfo(
+                        if (remoteCode > 0 && remoteName.isNotEmpty()) {
+                            if (bestInfo == null || remoteCode > bestInfo!!.versionCode) {
+                                bestInfo = OtaReleaseInfo(
                                     versionCode = remoteCode,
                                     versionName = remoteName,
                                     apkUrl = apkUrl,
                                     notes = notes,
                                     updatedAt = updatedAt,
                                 )
-                            )
+                                bestSource = ep.label
+                            }
                         }
-                        return@withContext Result.success(null)
                     }
                 } catch (e: Exception) {
                     lastErr = e
                 }
+                // Stop early as soon as a newer update is discovered
+                if (bestInfo != null && bestInfo!!.versionCode > BuildConfig.VERSION_CODE) {
+                    break
+                }
             }
-            Result.failure(lastErr ?: IllegalStateException("Could not check GitHub updates."))
+
+            val resolved = bestInfo
+                ?: return@withContext Result.failure(
+                    lastErr ?: IllegalStateException("Could not reach update servers.")
+                )
+
+            val checkedAt = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm:ss a"))
+            val available = if (resolved.versionCode > BuildConfig.VERSION_CODE) resolved else null
+
+            Result.success(
+                OtaCheckOutcome(
+                    updateAvailable = available,
+                    fetchedVersionCode = resolved.versionCode,
+                    fetchedVersionName = resolved.versionName,
+                    sourceLabel = bestSource,
+                    checkedAt = checkedAt,
+                )
+            )
         }
     }
 
@@ -102,7 +169,7 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
 
             val targetFile = File(otaDir, "seen-1hr-update.apk")
             val cb = System.currentTimeMillis()
-            val urls = listOf(info.apkUrl, GITHUB_RAW_APK, JSDELIVR_APK)
+            val urls = listOf(VERCEL_APK, info.apkUrl, GITHUB_RAW_APK, JSDELIVR_APK)
                 .map { u -> if (u.contains('?')) "$u&cb=$cb" else "$u?cb=$cb" }
                 .distinct()
 
@@ -111,7 +178,8 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
                 try {
                     val req = Request.Builder()
                         .url(downloadUrl)
-                        .header("Cache-Control", "no-cache")
+                        .header("Cache-Control", "no-cache, no-store")
+                        .header("Pragma", "no-cache")
                         .get()
                         .build()
 
@@ -158,11 +226,20 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
                             }
                         }
 
-                        // Basic sanity check: valid Android APK ZIP begins with PK\x03\x04 and > 1 MB
                         if (!targetFile.exists() || targetFile.length() < 1_000_000L) {
                             lastErr = IllegalStateException("Downloaded APK appears incomplete.")
                             return@use
                         }
+
+                        // Guard against stale CDN-cached APK binary returning an older versionCode
+                        val archiveVersionCode = readApkVersionCode(context, targetFile)
+                        if (archiveVersionCode != null && archiveVersionCode < info.versionCode.toLong()) {
+                            lastErr = IllegalStateException(
+                                "Mirror served stale build $archiveVersionCode (< ${info.versionCode}), trying next mirror"
+                            )
+                            return@use
+                        }
+
                         return@withContext Result.success(targetFile)
                     }
                 } catch (e: Exception) {
@@ -170,6 +247,29 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
                 }
             }
             Result.failure(lastErr ?: IllegalStateException("APK download failed."))
+        }
+    }
+
+    private fun readApkVersionCode(context: Context, apkFile: File): Long? {
+        return try {
+            val pm = context.packageManager
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            } ?: return null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -224,10 +324,17 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
     }
 
     companion object {
+        const val GITHUB_API_MANIFEST =
+            "https://api.github.com/repos/kumardevanshu7/SeenTasks/contents/public/apk/version.json"
+        const val VERCEL_MANIFEST =
+            "https://seen-tasks.vercel.app/apk/version.json"
         const val GITHUB_RAW_MANIFEST =
             "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/version.json"
         const val JSDELIVR_MANIFEST =
             "https://cdn.jsdelivr.net/gh/kumardevanshu7/SeenTasks@main/public/apk/version.json"
+
+        const val VERCEL_APK =
+            "https://seen-tasks.vercel.app/apk/seen-1hr.apk"
         const val GITHUB_RAW_APK =
             "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/seen-1hr.apk"
         const val JSDELIVR_APK =

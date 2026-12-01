@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "1.4.1",
-  "apkUrl": "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/seen-1hr.apk",
-  "notes": "Fixed extended timer countdown ring progress, minimal deduplicated Logs timeline, and seen-tasks.vercel.app main site URL",
-  "updatedAt": "2026-12-01T19:59:00Z"
+  "versionCode": 11,
+  "versionName": "1.5.1",
+  "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
+  "notes": "Extend by dragging dial ring or chips + smooth animated live progress ring in Extended Mode",
+  "updatedAt": "2026-12-01T20:32:00Z"
 }

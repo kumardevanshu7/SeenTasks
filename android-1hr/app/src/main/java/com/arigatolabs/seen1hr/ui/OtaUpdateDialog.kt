@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +40,7 @@ import java.io.File
 fun OtaUpdateDialog(
     state: OtaUiState,
     onDismiss: () -> Unit,
+    onFetchLive: () -> Unit,
     onStartDownload: (OtaReleaseInfo) -> Unit,
     onOpenPermissionSettings: () -> Unit,
     onInstallApk: (OtaReleaseInfo, File) -> Unit,
@@ -50,8 +53,8 @@ fun OtaUpdateDialog(
             AlertDialog(
                 onDismissRequest = onDismiss,
                 icon = { CircularProgressIndicator(color = SeenColors.Primary, modifier = Modifier.size(28.dp)) },
-                title = { Text("Checking GitHub Updates") },
-                text = { Text("Checking for the latest Seen 1hr release over internet...") },
+                title = { Text("Fetching Live Update…") },
+                text = { Text("Checking GitHub API & Vercel live manifest for newer builds…") },
                 confirmButton = {
                     TextButton(onClick = onDismiss) { Text("Hide") }
                 },
@@ -71,15 +74,52 @@ fun OtaUpdateDialog(
                 },
                 title = { Text("You Are Up To Date") },
                 text = {
-                    Text("Seen 1hr v${state.currentVersion} (build ${BuildConfig.VERSION_CODE}) is the latest version on GitHub.")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            color = SeenColors.SurfaceCard,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(11.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Installed: v${state.currentVersion} (build ${BuildConfig.VERSION_CODE})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SeenColors.Ink,
+                                )
+                                Text(
+                                    text = "Server: v${state.fetchedName} (build ${state.fetchedCode}) · ${state.sourceLabel}",
+                                    fontSize = 12.sp,
+                                    color = SeenColors.Body,
+                                )
+                                Text(
+                                    text = "Checked at ${state.checkedAt}",
+                                    fontSize = 11.sp,
+                                    color = SeenColors.Muted,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Just pushed to GitHub? Tap Fetch Live below to re-check uncached sources immediately.",
+                            fontSize = 12.sp,
+                            color = SeenColors.Muted,
+                        )
+                    }
                 },
                 confirmButton = {
                     Button(
-                        onClick = onDismiss,
+                        onClick = onFetchLive,
                         colors = ButtonDefaults.buttonColors(containerColor = SeenColors.Primary),
                     ) {
-                        Text("OK")
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" Fetch Live")
                     }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) { Text("Close") }
                 },
             )
         }
@@ -99,10 +139,15 @@ fun OtaUpdateDialog(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Installed: v${BuildConfig.VERSION_NAME} → Latest: v${state.info.versionName}",
+                            text = "Installed: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) → Latest: v${state.info.versionName} (#${state.info.versionCode})",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = SeenColors.Ink,
+                        )
+                        Text(
+                            text = "Source: ${state.sourceLabel}",
+                            fontSize = 11.sp,
+                            color = SeenColors.Muted,
                         )
                         if (state.info.notes.isNotBlank()) {
                             Text(
@@ -112,7 +157,7 @@ fun OtaUpdateDialog(
                             )
                         }
                         Text(
-                            text = "Downloads directly from GitHub inside the app — your login & timer stay preserved.",
+                            text = "Downloads cleanly inside the app — your login & timer stay preserved.",
                             fontSize = 12.sp,
                             color = SeenColors.Muted,
                         )
@@ -128,7 +173,10 @@ fun OtaUpdateDialog(
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = onDismiss) { Text("Later") }
+                    Row {
+                        TextButton(onClick = onFetchLive) { Text("Re-fetch") }
+                        TextButton(onClick = onDismiss) { Text("Later") }
+                    }
                 },
             )
         }
@@ -296,7 +344,7 @@ fun OtaUpdateDialog(
         is OtaUiState.Error -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
-                title = { Text("Update Failed") },
+                title = { Text("Update Check Issue") },
                 text = { Text(state.message) },
                 confirmButton = {
                     if (state.retryInfo != null) {
@@ -304,16 +352,19 @@ fun OtaUpdateDialog(
                             onClick = { onStartDownload(state.retryInfo) },
                             colors = ButtonDefaults.buttonColors(containerColor = SeenColors.Primary),
                         ) {
-                            Text("Retry")
+                            Text("Retry Download")
                         }
                     } else {
-                        TextButton(onClick = onDismiss) { Text("OK") }
+                        Button(
+                            onClick = onFetchLive,
+                            colors = ButtonDefaults.buttonColors(containerColor = SeenColors.Primary),
+                        ) {
+                            Text("Fetch Live")
+                        }
                     }
                 },
                 dismissButton = {
-                    if (state.retryInfo != null) {
-                        TextButton(onClick = onDismiss) { Text("Close") }
-                    }
+                    TextButton(onClick = onDismiss) { Text("Close") }
                 },
             )
         }

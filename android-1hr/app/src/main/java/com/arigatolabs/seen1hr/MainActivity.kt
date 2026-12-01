@@ -1,5 +1,6 @@
 package com.arigatolabs.seen1hr
 
+import android.Manifest
 import android.content.Context
 import android.media.RingtoneManager
 import android.os.Build
@@ -9,8 +10,10 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -271,12 +274,21 @@ class MainActivity : ComponentActivity() {
                             otaUiState = OtaUiState.Checking
                         }
                         otaManager.checkForUpdate()
-                            .onSuccess { release ->
-                                availableUpdate = release
-                                if (release != null) {
-                                    otaUiState = OtaUiState.UpdateAvailable(release)
+                            .onSuccess { outcome ->
+                                availableUpdate = outcome.updateAvailable
+                                if (outcome.updateAvailable != null) {
+                                    otaUiState = OtaUiState.UpdateAvailable(
+                                        info = outcome.updateAvailable,
+                                        sourceLabel = outcome.sourceLabel,
+                                    )
                                 } else if (userInitiated) {
-                                    otaUiState = OtaUiState.UpToDate(BuildConfig.VERSION_NAME)
+                                    otaUiState = OtaUiState.UpToDate(
+                                        currentVersion = BuildConfig.VERSION_NAME,
+                                        fetchedCode = outcome.fetchedVersionCode,
+                                        fetchedName = outcome.fetchedVersionName,
+                                        sourceLabel = outcome.sourceLabel,
+                                        checkedAt = outcome.checkedAt,
+                                    )
                                 }
                             }
                             .onFailure { err ->
@@ -555,6 +567,29 @@ class MainActivity : ComponentActivity() {
                     saveFocusRecord(record)
                 }
 
+                suspend fun persistExtensionRecord(sid: String, addOrTotalExtMins: Int, isAbsoluteExt: Boolean) {
+                    val existing = sessions.firstOrNull { it.id == sid }
+                    val baseDur = existing?.durationMinutes ?: timer.durationMinutes
+                    val nextExt = if (isAbsoluteExt) {
+                        addOrTotalExtMins
+                    } else {
+                        (existing?.extendedMinutes ?: 0) + addOrTotalExtMins
+                    }
+                    val updatedRec = FocusSessionRecord(
+                        id = sid,
+                        taskId = timer.taskId,
+                        taskTitle = timer.taskTitle,
+                        flowId = timer.flowId ?: flow?.id,
+                        mode = "oneHour",
+                        durationMinutes = baseDur,
+                        extendedMinutes = nextExt,
+                        totalMinutes = baseDur + nextExt,
+                        completedAt = existing?.completedAt ?: Instant.now().toString(),
+                        dateKey = existing?.dateKey ?: repository.todayDateKey(),
+                    )
+                    saveFocusRecord(updatedRec)
+                }
+
                 // Startup OTA check + Just-Updated celebration check
                 LaunchedEffect(Unit) {
                     val prevCode = authManager.getLastLaunchedVersionCode()
@@ -615,6 +650,40 @@ class MainActivity : ComponentActivity() {
                         }
                         delay(500L)
                     }
+                }
+
+                // Live sticky timer notification synced cleanly with running state
+                val notifPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted && timer.running) {
+                        TimerNotificationService.syncRunningNotification(
+                            context = applicationContext,
+                            running = true,
+                            taskTitle = timer.taskTitle,
+                            endTimeMs = timer.endTimeMs,
+                            extendedMinutes = timer.extendedMinutes,
+                        )
+                    }
+                }
+
+                fun ensureNotificationPermissionIfNeeded() {
+                    if (
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !TimerNotificationService.hasNotificationPermission(applicationContext)
+                    ) {
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+
+                LaunchedEffect(timer.running, timer.endTimeMs, timer.taskTitle, timer.extendedMinutes) {
+                    TimerNotificationService.syncRunningNotification(
+                        context = applicationContext,
+                        running = timer.running,
+                        taskTitle = timer.taskTitle,
+                        endTimeMs = timer.endTimeMs,
+                        extendedMinutes = timer.extendedMinutes,
+                    )
                 }
 
                 val currentSession = session
@@ -692,10 +761,8 @@ class MainActivity : ComponentActivity() {
                                     session = currentSession,
                                     flow = flow,
                                     todayKey = todayKey,
-                                    sessions = sessions,
                                     timer = timer,
                                     syncError = syncError,
-                                    onOpenLogsTab = { activeTab = AppTab.Logs },
                                     onAddTask = { title ->
                                         val clean = title.trim().take(120)
                                         val today = repository.todayDateKey()
@@ -790,6 +857,7 @@ class MainActivity : ComponentActivity() {
                                         val resumeDurSec = saved?.durationSeconds ?: 3600
                                         val endMs = System.currentTimeMillis() + resumeSecs * 1000L
 
+                                        ensureNotificationPermissionIfNeeded()
                                         persistAndPushTimer(
                                             TimerUiState(
                                                 active = true,
@@ -810,35 +878,91 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     onDialMinutesChange = { mins ->
-                                        val clamped = mins.coerceIn(5, 60)
+                                        val clamped = mins.coerceIn(1, 60)
                                         if (!timer.running) {
-                                            persistAndPushTimer(
-                                                timer.copy(
-                                                    durationSeconds = clamped * 60,
-                                                    secondsLeft = clamped * 60,
-                                                    extendedMinutes = 0,
-                                                    hasExtended = false,
-                                                    sessionId = null,
-                                                    completed = false,
-                                                    paused = false,
-                                                ),
-                                                debounceMs = 250L,
-                                            )
+                                            val isExtensionEligible = timer.completed ||
+                                                timer.sessionId != null ||
+                                                (timer.active && timer.secondsLeft <= 0)
+                                            when {
+                                                isExtensionEligible && timer.hasExtended -> {
+                                                    showMotivationDialog = true
+                                                }
+                                                isExtensionEligible -> {
+                                                    // Dialing after a finished session stages Extended Mode while preserving base duration & sessionId
+                                                    persistAndPushTimer(
+                                                        timer.copy(
+                                                            active = true,
+                                                            running = false,
+                                                            paused = true,
+                                                            completed = false,
+                                                            extendedMinutes = clamped,
+                                                            hasExtended = false,
+                                                            secondsLeft = clamped * 60,
+                                                            endTimeMs = null,
+                                                        ),
+                                                        debounceMs = 250L,
+                                                    )
+                                                }
+                                                timer.paused && timer.extendedMinutes > 0 -> {
+                                                    // Adjusting dial while paused inside an active extension keeps base session intact
+                                                    persistAndPushTimer(
+                                                        timer.copy(
+                                                            extendedMinutes = clamped,
+                                                            secondsLeft = clamped * 60,
+                                                            endTimeMs = null,
+                                                        ),
+                                                        debounceMs = 250L,
+                                                    )
+                                                }
+                                                else -> {
+                                                    persistAndPushTimer(
+                                                        timer.copy(
+                                                            durationSeconds = clamped * 60,
+                                                            secondsLeft = clamped * 60,
+                                                            extendedMinutes = 0,
+                                                            hasExtended = false,
+                                                            sessionId = null,
+                                                            completed = false,
+                                                            paused = false,
+                                                        ),
+                                                        debounceMs = 250L,
+                                                    )
+                                                }
+                                            }
                                         }
                                     },
+                                    onDialLockedAttempt = {
+                                        showMotivationDialog = true
+                                    },
                                     onTimerStartOrResume = {
+                                        ensureNotificationPermissionIfNeeded()
                                         val secs = timer.secondsLeft.coerceAtLeast(60)
+                                        val startingDialExtension = !timer.hasExtended &&
+                                            timer.extendedMinutes > 0 &&
+                                            timer.sessionId != null
+                                        val sid = timer.sessionId
                                         persistAndPushTimer(
                                             timer.copy(
                                                 active = true,
                                                 running = true,
                                                 paused = false,
                                                 completed = false,
+                                                hasExtended = timer.hasExtended || startingDialExtension,
                                                 secondsLeft = secs,
                                                 endTimeMs = System.currentTimeMillis() + secs * 1000L,
                                                 flowId = timer.flowId ?: flow?.id,
                                             )
                                         )
+                                        if (startingDialExtension && sid != null) {
+                                            val extMins = timer.extendedMinutes
+                                            scope.launch {
+                                                persistExtensionRecord(
+                                                    sid = sid,
+                                                    addOrTotalExtMins = extMins,
+                                                    isAbsoluteExt = true,
+                                                )
+                                            }
+                                        }
                                     },
                                     onTimerPause = {
                                         val updatedPaused = timer.pausedTasks.toMutableMap()
@@ -891,7 +1015,8 @@ class MainActivity : ComponentActivity() {
                                         if (timer.hasExtended) {
                                             showMotivationDialog = true
                                         } else {
-                                            val mins = addMins.coerceIn(5, 60)
+                                            ensureNotificationPermissionIfNeeded()
+                                            val mins = addMins.coerceIn(1, 60)
                                             val nextSecs = timer.secondsLeft.coerceAtLeast(0) + mins * 60
                                             val nextExtended = timer.extendedMinutes + mins
                                             val nextEnd = System.currentTimeMillis() + nextSecs * 1000L
@@ -909,20 +1034,13 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             )
                                             if (sid != null) {
-                                                val existing = sessions.firstOrNull { it.id == sid }
-                                                val updatedRec = FocusSessionRecord(
-                                                    id = sid,
-                                                    taskId = timer.taskId,
-                                                    taskTitle = timer.taskTitle,
-                                                    flowId = timer.flowId ?: flow?.id,
-                                                    mode = "oneHour",
-                                                    durationMinutes = existing?.durationMinutes ?: timer.durationMinutes,
-                                                    extendedMinutes = (existing?.extendedMinutes ?: 0) + mins,
-                                                    totalMinutes = (existing?.durationMinutes ?: timer.durationMinutes) + (existing?.extendedMinutes ?: 0) + mins,
-                                                    completedAt = existing?.completedAt ?: Instant.now().toString(),
-                                                    dateKey = existing?.dateKey ?: repository.todayDateKey(),
-                                                )
-                                                scope.launch { saveFocusRecord(updatedRec) }
+                                                scope.launch {
+                                                    persistExtensionRecord(
+                                                        sid = sid,
+                                                        addOrTotalExtMins = mins,
+                                                        isAbsoluteExt = false,
+                                                    )
+                                                }
                                             }
                                         }
                                     },
@@ -1030,6 +1148,7 @@ class MainActivity : ComponentActivity() {
                 OtaUpdateDialog(
                     state = otaUiState,
                     onDismiss = { otaUiState = OtaUiState.Hidden },
+                    onFetchLive = { checkOtaUpdate(userInitiated = true) },
                     onStartDownload = { info -> startOtaDownload(info) },
                     onOpenPermissionSettings = { otaManager.openInstallPermissionSettings(applicationContext) },
                     onInstallApk = { info, apkFile -> triggerApkInstallOrPermission(info, apkFile) },
@@ -1094,33 +1213,24 @@ private fun SeenSharedTopBar(
                 ) {
                     Text(
                         text = "Seen 1hr",
-                        fontSize = 22.sp,
+                        fontSize = 21.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Serif,
                         color = SeenColors.Ink,
                     )
-                    Surface(
-                        color = badgeBg,
-                        shape = RoundedCornerShape(999.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(badgeDot)
-                            )
-                            Text(
-                                text = badgeText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = badgeTextColor,
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(badgeDot)
+                    )
+                    if (showSyncing || syncError != null || isOfflineWaiting) {
+                        Text(
+                            text = badgeText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = badgeTextColor,
+                        )
                     }
                 }
                 Text(

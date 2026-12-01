@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,36 +13,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,30 +44,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.arigatolabs.seen1hr.data.FocusSessionRecord
 import com.arigatolabs.seen1hr.data.OneHourFlow
 import com.arigatolabs.seen1hr.data.OneHourRepository
 import com.arigatolabs.seen1hr.data.OneHourStep
 import com.arigatolabs.seen1hr.data.PairedSession
 import com.arigatolabs.seen1hr.data.TimerUiState
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OneHourDashboardScreen(
     session: PairedSession,
     flow: OneHourFlow?,
     todayKey: String,
-    sessions: List<FocusSessionRecord>,
     timer: TimerUiState,
     syncError: String?,
-    onOpenLogsTab: () -> Unit,
     onAddTask: (String) -> Unit,
     onToggleTask: (OneHourStep) -> Unit,
     onDeleteTask: (OneHourStep) -> Unit,
@@ -88,6 +72,7 @@ fun OneHourDashboardScreen(
     onClearTodaySteps: () -> Unit,
     onStartTaskTimer: (OneHourStep) -> Unit,
     onDialMinutesChange: (Int) -> Unit,
+    onDialLockedAttempt: () -> Unit,
     onTimerStartOrResume: () -> Unit,
     onTimerPause: () -> Unit,
     onTimerReset: () -> Unit,
@@ -102,7 +87,6 @@ fun OneHourDashboardScreen(
     }
     val doneCount = activeSteps.count { it.done }
     val totalCount = activeSteps.size
-    val pct = if (totalCount == 0) 0 else (doneCount * 100) / totalCount
 
     val activeTitlesLower = remember(activeSteps) {
         activeSteps.map { it.title.trim().lowercase() }.toSet()
@@ -128,14 +112,12 @@ fun OneHourDashboardScreen(
             .background(SeenColors.Canvas)
             .imePadding(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-
         if (!syncError.isNullOrBlank()) {
             item {
                 Surface(
                     color = SeenColors.ErrorBg,
-                    border = BorderStroke(1.dp, Color(0xFFF2BCBC)),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -149,54 +131,7 @@ fun OneHourDashboardScreen(
             }
         }
 
-        // Progress Overview (Skeleton while initial sync completes)
-        item {
-            if (showSkeleton) {
-                ProgressSkeletonCard(shimmerBrush)
-            } else {
-                Surface(
-                    color = SeenColors.SurfaceSoft,
-                    border = BorderStroke(1.dp, SeenColors.Hairline),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "1 Hr Work · $todayKey",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SeenColors.Ink,
-                            )
-                            Text(
-                                text = "$doneCount/$totalCount ($pct%)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (totalCount > 0 && doneCount == totalCount) SeenColors.SuccessText else SeenColors.PrimaryActive,
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { if (totalCount == 0) 0f else doneCount.toFloat() / totalCount.toFloat() },
-                            color = if (totalCount > 0 && doneCount == totalCount) SeenColors.Success else SeenColors.Primary,
-                            trackColor = SeenColors.SurfaceStrong,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(RoundedCornerShape(999.dp)),
-                        )
-                    }
-                }
-            }
-        }
-
-        // Interactive Circular Focus Timer
+        // 1. Calm Focus Timer Hero
         item {
             if (showSkeleton && !timer.running) {
                 TimerSkeletonCard(shimmerBrush)
@@ -204,6 +139,7 @@ fun OneHourDashboardScreen(
                 TimerDialCard(
                     timer = timer,
                     onDialMinutesChange = onDialMinutesChange,
+                    onDialLockedAttempt = onDialLockedAttempt,
                     onStartOrResume = onTimerStartOrResume,
                     onPause = onTimerPause,
                     onReset = onTimerReset,
@@ -213,99 +149,89 @@ fun OneHourDashboardScreen(
             }
         }
 
-        // Add 1-Hour Work Task Box + Start Fresh
+        // 2. Crisp Add Input + Single-Line Suggestions
         item {
             if (showSkeleton) {
                 AddTaskSkeletonCard(shimmerBrush)
             } else {
-                Surface(
-                color = SeenColors.SurfaceSoft,
-                border = BorderStroke(1.dp, SeenColors.Hairline),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = Color.White,
+                        border = BorderStroke(0.8.dp, SeenColors.Hairline),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
-                            value = draftTask,
-                            onValueChange = { draftTask = it },
-                            placeholder = { Text("Add a 1-hour focus task...") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { submitDraft() }),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Button(
-                            onClick = submitDraft,
-                            enabled = draftTask.trim().isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = SeenColors.Primary),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(" Add")
-                        }
-                    }
-
-                    if (suggestionChips.isNotEmpty() || activeSteps.isNotEmpty()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = "Previous 1-hour tasks (tap to add)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = SeenColors.Muted,
-                            )
-                            if (activeSteps.isNotEmpty()) {
-                                TextButton(
-                                    onClick = { showFreshDialog = true },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                ) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Text(" Start fresh", fontSize = 12.sp)
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (draftTask.isEmpty()) {
+                                    Text(
+                                        text = "Add a 1-hour focus task…",
+                                        fontSize = 14.sp,
+                                        color = SeenColors.Muted,
+                                    )
                                 }
+                                BasicTextField(
+                                    value = draftTask,
+                                    onValueChange = { draftTask = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontSize = 14.sp,
+                                        color = SeenColors.Ink,
+                                    ),
+                                    cursorBrush = SolidColor(SeenColors.Primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { submitDraft() }),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            val canAdd = draftTask.trim().isNotEmpty()
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(if (canAdd) SeenColors.Primary else SeenColors.SurfaceCard)
+                                    .clickable(enabled = canAdd) { submitDraft() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add task",
+                                    tint = if (canAdd) Color.White else SeenColors.Muted,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }
 
                     if (suggestionChips.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            suggestionChips.forEach { title ->
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(suggestionChips, key = { it }) { title ->
                                 Surface(
-                                    color = SeenColors.Canvas,
-                                    border = BorderStroke(1.dp, SeenColors.Hairline),
+                                    color = SeenColors.SurfaceSoft,
                                     shape = RoundedCornerShape(999.dp),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(
                                             modifier = Modifier
                                                 .clickable { onAddTask(title) }
-                                                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                                .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
                                         ) {
                                             Text(
                                                 text = "+ $title",
                                                 fontSize = 12.sp,
-                                                color = SeenColors.Ink,
-                                                fontWeight = FontWeight.Medium,
+                                                color = SeenColors.Body,
                                             )
                                         }
                                         Box(
                                             modifier = Modifier
-                                                .size(32.dp)
+                                                .size(28.dp)
                                                 .clip(CircleShape)
                                                 .clickable { onRemoveSuggestion(title) },
                                             contentAlignment = Alignment.Center,
@@ -314,7 +240,7 @@ fun OneHourDashboardScreen(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = "Remove suggestion",
                                                 tint = SeenColors.Muted,
-                                                modifier = Modifier.size(15.dp),
+                                                modifier = Modifier.size(13.dp),
                                             )
                                         }
                                     }
@@ -324,178 +250,113 @@ fun OneHourDashboardScreen(
                     }
                 }
             }
-            }
         }
 
-        // Today's 1-Hr Task Queue Header
+        // 3. Clean Grouped Today's Queue Sheet
         item {
-            Text(
-                text = if (showSkeleton) "TODAY'S 1-HR QUEUE" else "TODAY'S 1-HR QUEUE (${activeSteps.size})",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.1.sp,
-                color = SeenColors.Muted,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-        }
-
-        if (showSkeleton) {
-            items(3) {
-                TaskRowSkeletonCard(shimmerBrush)
-            }
-        } else if (activeSteps.isEmpty()) {
-            item {
-                Surface(
-                    color = SeenColors.SurfaceSoft,
-                    border = BorderStroke(1.dp, SeenColors.Hairline),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "No 1-hour tasks queued for today yet. Add one above or pick from your previous chips — anything you add syncs straight to SeenTasks desktop.",
+                        text = if (showSkeleton) "Today's Queue" else "Today's Queue · $doneCount/$totalCount",
                         fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = SeenColors.Muted,
-                        modifier = Modifier.padding(16.dp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = SeenColors.Ink,
                     )
-                }
-            }
-        } else {
-            items(activeSteps, key = { it.id }) { step ->
-                val isCurrentTask = timer.taskId == step.id
-                val isRunningHere = isCurrentTask && timer.running
-                val pausedInfo = if (
-                    isCurrentTask &&
-                    (timer.paused || (!timer.running && (timer.active || timer.secondsLeft < timer.durationSeconds)))
-                ) {
-                    timer.secondsLeft
-                } else {
-                    timer.pausedTasks[step.id]?.secondsLeft
+                    if (!showSkeleton && activeSteps.isNotEmpty()) {
+                        Text(
+                            text = "Clear all",
+                            fontSize = 12.sp,
+                            color = SeenColors.Muted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showFreshDialog = true }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
 
-                OneHourTaskRowCard(
-                    step = step,
-                    isRunningHere = isRunningHere,
-                    extendedMinutesHere = if (isCurrentTask) timer.extendedMinutes else 0,
-                    runningSecondsLeft = if (isRunningHere) timer.secondsLeft else null,
-                    pausedSecondsLeft = if (!isRunningHere) pausedInfo else null,
-                    onToggleDone = { onToggleTask(step) },
-                    onTimerAction = {
-                        if (isRunningHere) onTimerPause() else onStartTaskTimer(step)
-                    },
-                    onDelete = { onDeleteTask(step) },
-                )
+                if (showSkeleton) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        repeat(3) { TaskRowSkeletonCard(shimmerBrush) }
+                    }
+                } else if (activeSteps.isEmpty()) {
+                    Surface(
+                        color = SeenColors.SurfaceSoft,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "No tasks queued for today. Add one above or pick a suggestion.",
+                            fontSize = 13.sp,
+                            color = SeenColors.Muted,
+                            modifier = Modifier.padding(18.dp),
+                        )
+                    }
+                } else {
+                    Surface(
+                        color = Color.White,
+                        border = BorderStroke(0.8.dp, SeenColors.Hairline),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            activeSteps.forEachIndexed { idx, step ->
+                                val isCurrentTask = timer.taskId == step.id
+                                val isRunningHere = isCurrentTask && timer.running
+                                val pausedInfo = if (
+                                    isCurrentTask &&
+                                    (timer.paused || (!timer.running && (timer.active || timer.secondsLeft < timer.durationSeconds)))
+                                ) {
+                                    timer.secondsLeft
+                                } else {
+                                    timer.pausedTasks[step.id]?.secondsLeft
+                                }
+
+                                MinimalTaskRow(
+                                    step = step,
+                                    isRunningHere = isRunningHere,
+                                    extendedMinutesHere = if (isCurrentTask) timer.extendedMinutes else 0,
+                                    runningSecondsLeft = if (isRunningHere) timer.secondsLeft else null,
+                                    pausedSecondsLeft = if (!isRunningHere) pausedInfo else null,
+                                    onToggleDone = { onToggleTask(step) },
+                                    onTimerAction = {
+                                        if (isRunningHere) onTimerPause() else onStartTaskTimer(step)
+                                    },
+                                    onDelete = { onDeleteTask(step) },
+                                )
+                                if (idx < activeSteps.lastIndex) {
+                                    HorizontalDivider(
+                                        color = SeenColors.Hairline.copy(alpha = 0.7f),
+                                        thickness = 0.7.dp,
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // Recent Synced Focus Sessions
+        // Whisper-quiet Studio Footer
         item {
             Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (showSkeleton) "RECENT 1-HR SESSIONS" else "RECENT 1-HR SESSIONS (${sessions.size})",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    color = SeenColors.Muted,
-                )
-                if (!showSkeleton) {
-                    TextButton(
-                        onClick = onOpenLogsTab,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    ) {
-                        Text("View all logs →", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-
-        if (showSkeleton) {
-            items(2) {
-                SessionRowSkeletonCard(shimmerBrush)
-            }
-        } else if (sessions.isEmpty()) {
-            item {
-                Surface(
-                    color = SeenColors.SurfaceSoft,
-                    border = BorderStroke(1.dp, SeenColors.Hairline),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Complete a 1-hour focus session here or on desktop and it will sync here automatically.",
-                        fontSize = 12.sp,
-                        color = SeenColors.Muted,
-                        modifier = Modifier.padding(14.dp),
-                    )
-                }
-            }
-        } else {
-            items(sessions.take(8), key = { it.id }) { sess ->
-                Surface(
-                    color = SeenColors.SurfaceSoft,
-                    border = BorderStroke(1.dp, SeenColors.Hairline),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = sess.taskTitle,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SeenColors.Ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = sess.dateKey,
-                                fontSize = 11.sp,
-                                color = SeenColors.Muted,
-                            )
-                        }
-                        Surface(
-                            color = SeenColors.SurfaceCard,
-                            shape = RoundedCornerShape(999.dp),
-                        ) {
-                            Text(
-                                text = "${sess.totalMinutes} min",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SeenColors.Ink,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Arigato Labs Studio Footer + Main Site Link
-        item {
-            Spacer(modifier = Modifier.height(6.dp))
             ArigatoFooterCard(siteUrl = session.siteUrl)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 
     if (showFreshDialog) {
         AlertDialog(
             onDismissRequest = { showFreshDialog = false },
-            title = { Text("Start fresh today?") },
-            text = { Text("Clears today's 1-hour queue while keeping every task title saved in your Previous 1-hour chips.") },
+            title = { Text("Clear today's queue?") },
+            text = { Text("Removes today's tasks while keeping every title saved in your suggestions.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -503,12 +364,12 @@ fun OneHourDashboardScreen(
                         onClearTodaySteps()
                     }
                 ) {
-                    Text("Clear today", color = SeenColors.PrimaryActive)
+                    Text("Clear", color = SeenColors.PrimaryActive)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showFreshDialog = false }) {
-                    Text("Keep")
+                    Text("Cancel")
                 }
             },
         )
@@ -516,7 +377,7 @@ fun OneHourDashboardScreen(
 }
 
 @Composable
-private fun OneHourTaskRowCard(
+private fun MinimalTaskRow(
     step: OneHourStep,
     isRunningHere: Boolean,
     extendedMinutesHere: Int,
@@ -527,71 +388,57 @@ private fun OneHourTaskRowCard(
     onDelete: () -> Unit,
 ) {
     val isExtendedActive = isRunningHere && extendedMinutesHere > 0
-    Surface(
-        color = if (isExtendedActive) Color(0xFFFFF4E5) else if (isRunningHere) Color(0xFFFFF5EE) else SeenColors.SurfaceSoft,
-        border = BorderStroke(
-            width = if (isRunningHere) 1.5.dp else 1.dp,
-            color = if (isExtendedActive) Color(0xFFD97706) else if (isRunningHere) SeenColors.Primary else SeenColors.Hairline,
-        ),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isRunningHere) Color(0xFFFFFBF7) else Color.Transparent)
+            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (step.done) SeenColors.Success else SeenColors.SurfaceSoft)
+                .clickable(onClick = onToggleDone),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(if (step.done) SeenColors.Success else Color.White)
-                    .clickable(onClick = onToggleDone),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (step.done) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Done",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(SeenColors.SurfaceCard)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onToggleDone),
-            ) {
-                Text(
-                    text = step.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (step.done && !isExtendedActive) SeenColors.Muted else SeenColors.Ink,
-                    textDecoration = if (step.done && !isExtendedActive) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+            if (step.done) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Done",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
                 )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onToggleDone),
+        ) {
+            Text(
+                text = step.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (step.done && !isExtendedActive) SeenColors.Muted else SeenColors.Ink,
+                textDecoration = if (step.done && !isExtendedActive) TextDecoration.LineThrough else TextDecoration.None,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subText = when {
+                isExtendedActive -> "Extended mode · +${extendedMinutesHere}m"
+                isRunningHere -> "Running"
+                pausedSecondsLeft != null -> "Paused · ${formatSecondsMmSs(pausedSecondsLeft)}"
+                step.done -> "Done"
+                else -> null
+            }
+            if (subText != null) {
                 Text(
-                    text = when {
-                        isExtendedActive -> "Extended mode ON (+${extendedMinutesHere}m)"
-                        isRunningHere -> "Focus timer active"
-                        step.done -> "Done"
-                        pausedSecondsLeft != null -> "Paused at ${formatSecondsMmSs(pausedSecondsLeft)}"
-                        else -> "Open"
-                    },
+                    text = subText,
                     fontSize = 11.sp,
-                    fontWeight = if (isExtendedActive) FontWeight.SemiBold else FontWeight.Normal,
                     color = when {
                         isExtendedActive -> Color(0xFFB45309)
                         isRunningHere -> SeenColors.PrimaryActive
@@ -599,56 +446,66 @@ private fun OneHourTaskRowCard(
                     },
                 )
             }
+        }
 
-            if (!step.done || isRunningHere) {
-                OutlinedButton(
-                    onClick = onTimerAction,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            isExtendedActive -> Color(0xFFD97706)
-                            isRunningHere -> SeenColors.Primary
-                            pausedSecondsLeft != null -> SeenColors.Amber
-                            else -> SeenColors.Hairline
-                        },
-                    ),
+        if (!step.done || isRunningHere) {
+            Surface(
+                color = when {
+                    isExtendedActive -> Color(0xFFFFEDD5)
+                    isRunningHere -> Color(0xFFFFEFE7)
+                    pausedSecondsLeft != null -> SeenColors.SurfaceSoft
+                    else -> SeenColors.SurfaceSoft
+                },
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onTimerAction),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(
-                        imageVector = when {
-                            isRunningHere -> Icons.Rounded.Pause
-                            pausedSecondsLeft != null -> Icons.Rounded.PlayArrow
-                            else -> Icons.Rounded.Timer
-                        },
-                        contentDescription = null,
-                        tint = if (isExtendedActive) Color(0xFFB45309) else if (isRunningHere) SeenColors.PrimaryActive else SeenColors.Ink,
-                        modifier = Modifier.size(15.dp),
-                    )
+                    if (isRunningHere || pausedSecondsLeft != null) {
+                        Icon(
+                            imageVector = if (isRunningHere) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = if (isExtendedActive) Color(0xFFB45309) else SeenColors.PrimaryActive,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                     Text(
                         text = when {
-                            isExtendedActive && runningSecondsLeft != null -> " EXT ${formatSecondsMmSs(runningSecondsLeft)}"
-                            runningSecondsLeft != null -> " ${formatSecondsMmSs(runningSecondsLeft)}"
-                            pausedSecondsLeft != null -> " ${formatSecondsMmSs(pausedSecondsLeft)}"
-                            else -> " Start 1h"
+                            isExtendedActive && runningSecondsLeft != null -> formatSecondsMmSs(runningSecondsLeft)
+                            runningSecondsLeft != null -> formatSecondsMmSs(runningSecondsLeft)
+                            pausedSecondsLeft != null -> formatSecondsMmSs(pausedSecondsLeft)
+                            else -> "Start"
                         },
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isExtendedActive) Color(0xFFB45309) else if (isRunningHere) SeenColors.PrimaryActive else SeenColors.Ink,
+                        fontWeight = FontWeight.Medium,
+                        color = when {
+                            isExtendedActive -> Color(0xFF9A3412)
+                            isRunningHere -> SeenColors.PrimaryActive
+                            else -> SeenColors.Ink
+                        },
                     )
                 }
             }
+        }
 
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete task",
-                    tint = SeenColors.Muted,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Delete task",
+                tint = SeenColors.Muted.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
