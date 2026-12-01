@@ -9,7 +9,7 @@ data class PairedSession(
     val refreshToken: String,
     val apiKey: String,
     val projectId: String,
-    val siteUrl: String = "https://seentasks.vercel.app",
+    val siteUrl: String = "https://seen-task.vercel.app",
 )
 
 data class FlowCategory(
@@ -84,6 +84,8 @@ data class TimerUiState(
     val taskId: String? = null,
     val taskTitle: String = "1 Hr Deep Work",
     val flowId: String? = null,
+    val sessionId: String? = null,
+    val hasExtended: Boolean = false,
     val pausedTasks: Map<String, PausedTaskTimer> = emptyMap(),
 ) {
     val durationMinutes: Int

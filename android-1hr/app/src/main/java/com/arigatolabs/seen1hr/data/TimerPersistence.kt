@@ -31,6 +31,8 @@ object TimerPersistence {
             .put("taskId", state.taskId ?: JSONObject.NULL)
             .put("taskTitle", state.taskTitle)
             .put("flowId", state.flowId ?: JSONObject.NULL)
+            .put("sessionId", state.sessionId ?: JSONObject.NULL)
+            .put("hasExtended", state.hasExtended)
             .put("pausedTasks", pausedObj)
             .toString()
     }
@@ -83,6 +85,8 @@ object TimerPersistence {
                 taskId = if (obj.isNull("taskId")) null else obj.optString("taskId").takeIf { it.isNotBlank() },
                 taskTitle = obj.optString("taskTitle", "1 Hr Deep Work").ifBlank { "1 Hr Deep Work" },
                 flowId = if (obj.isNull("flowId")) null else obj.optString("flowId").takeIf { it.isNotBlank() },
+                sessionId = if (obj.isNull("sessionId")) null else obj.optString("sessionId").takeIf { it.isNotBlank() },
+                hasExtended = obj.optBoolean("hasExtended", obj.optInt("extendedMinutes", 0) > 0),
                 pausedTasks = pausedMap,
             )
         } catch (_: Exception) {

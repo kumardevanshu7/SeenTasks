@@ -79,15 +79,8 @@ fun OneHourDashboardScreen(
     todayKey: String,
     sessions: List<FocusSessionRecord>,
     timer: TimerUiState,
-    isSyncing: Boolean,
-    isOfflineWaiting: Boolean,
     syncError: String?,
-    lastSyncedLabel: String,
-    appVersionLabel: String,
-    hasUpdateAvailable: Boolean,
-    onCheckUpdate: () -> Unit,
-    onRefreshSync: () -> Unit,
-    onUnlinkDevice: () -> Unit,
+    onOpenLogsTab: () -> Unit,
     onAddTask: (String) -> Unit,
     onToggleTask: (OneHourStep) -> Unit,
     onDeleteTask: (OneHourStep) -> Unit,
@@ -98,11 +91,10 @@ fun OneHourDashboardScreen(
     onTimerStartOrResume: () -> Unit,
     onTimerPause: () -> Unit,
     onTimerReset: () -> Unit,
-    onTimerAdd10Min: () -> Unit,
+    onTimerExtendMinutes: (Int) -> Unit,
     onTimerCompleteAndLog: () -> Unit,
 ) {
     var draftTask by remember { mutableStateOf("") }
-    var showUnlinkDialog by remember { mutableStateOf(false) }
     var showFreshDialog by remember { mutableStateOf(false) }
 
     val activeSteps = remember(flow, todayKey) {
@@ -129,127 +121,15 @@ fun OneHourDashboardScreen(
 
     val showSkeleton = flow == null
     val shimmerBrush = rememberSeenShimmerBrush()
-    val showSyncingState = isSyncing || isOfflineWaiting || showSkeleton
-    val badgeBg = when {
-        syncError != null -> SeenColors.ErrorBg
-        showSyncingState -> Color(0xFFFFF5E8)
-        else -> SeenColors.SuccessBg
-    }
-    val badgeDot = when {
-        syncError != null -> SeenColors.Error
-        showSyncingState -> SeenColors.Amber
-        else -> SeenColors.Success
-    }
-    val badgeText = when {
-        syncError != null -> "Sync issue"
-        isOfflineWaiting -> "Connecting…"
-        isSyncing || showSkeleton -> "Syncing…"
-        else -> lastSyncedLabel
-    }
-    val badgeTextColor = when {
-        syncError != null -> SeenColors.Error
-        showSyncingState -> Color(0xFF9A5518)
-        else -> SeenColors.SuccessText
-    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(SeenColors.Canvas)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .imePadding(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Top App Bar
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Seen 1hr",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Serif,
-                            color = SeenColors.Ink,
-                        )
-                        Surface(
-                            color = badgeBg,
-                            shape = RoundedCornerShape(999.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(badgeDot)
-                                )
-                                Text(
-                                    text = badgeText,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = badgeTextColor,
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = session.email.ifBlank { session.displayName.ifBlank { "Firebase Paired" } },
-                        fontSize = 12.sp,
-                        color = SeenColors.Muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onCheckUpdate) {
-                        Box {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = "Check app updates ($appVersionLabel)",
-                                tint = if (hasUpdateAvailable) SeenColors.PrimaryActive else SeenColors.Muted,
-                            )
-                            if (hasUpdateAvailable) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .align(Alignment.TopEnd)
-                                        .clip(CircleShape)
-                                        .background(SeenColors.Primary)
-                                )
-                            }
-                        }
-                    }
-                    IconButton(onClick = onRefreshSync) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh sync",
-                            tint = SeenColors.Ink,
-                        )
-                    }
-                    IconButton(onClick = { showUnlinkDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.LinkOff,
-                            contentDescription = "Unlink QR account",
-                            tint = SeenColors.Muted,
-                        )
-                    }
-                }
-            }
-        }
 
         if (!syncError.isNullOrBlank()) {
             item {
@@ -327,7 +207,7 @@ fun OneHourDashboardScreen(
                     onStartOrResume = onTimerStartOrResume,
                     onPause = onTimerPause,
                     onReset = onTimerReset,
-                    onAdd10Min = onTimerAdd10Min,
+                    onExtendMinutes = onTimerExtendMinutes,
                     onCompleteAndLog = onTimerCompleteAndLog,
                 )
             }
@@ -410,25 +290,33 @@ fun OneHourDashboardScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clickable { onAddTask(title) }
-                                            .padding(start = 11.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                                     ) {
-                                        Text(
-                                            text = "+ $title",
-                                            fontSize = 12.sp,
-                                            color = SeenColors.Ink,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        Spacer(modifier = Modifier.size(4.dp))
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Remove suggestion",
-                                            tint = SeenColors.Muted,
+                                        Box(
                                             modifier = Modifier
-                                                .size(16.dp)
+                                                .clickable { onAddTask(title) }
+                                                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                        ) {
+                                            Text(
+                                                text = "+ $title",
+                                                fontSize = 12.sp,
+                                                color = SeenColors.Ink,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
                                                 .clickable { onRemoveSuggestion(title) },
-                                        )
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Remove suggestion",
+                                                tint = SeenColors.Muted,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -488,6 +376,7 @@ fun OneHourDashboardScreen(
                 OneHourTaskRowCard(
                     step = step,
                     isRunningHere = isRunningHere,
+                    extendedMinutesHere = if (isCurrentTask) timer.extendedMinutes else 0,
                     runningSecondsLeft = if (isRunningHere) timer.secondsLeft else null,
                     pausedSecondsLeft = if (!isRunningHere) pausedInfo else null,
                     onToggleDone = { onToggleTask(step) },
@@ -502,14 +391,29 @@ fun OneHourDashboardScreen(
         // Recent Synced Focus Sessions
         item {
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (showSkeleton) "RECENT 1-HR SESSIONS" else "RECENT 1-HR SESSIONS (${sessions.size})",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.1.sp,
-                color = SeenColors.Muted,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (showSkeleton) "RECENT 1-HR SESSIONS" else "RECENT 1-HR SESSIONS (${sessions.size})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = SeenColors.Muted,
+                )
+                if (!showSkeleton) {
+                    TextButton(
+                        onClick = onOpenLogsTab,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text("View all logs →", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
 
         if (showSkeleton) {
@@ -587,29 +491,6 @@ fun OneHourDashboardScreen(
         }
     }
 
-    if (showUnlinkDialog) {
-        AlertDialog(
-            onDismissRequest = { showUnlinkDialog = false },
-            title = { Text("Unlink SeenTasks Account?") },
-            text = { Text("You will return to the Scan QR screen. You can scan a new QR from desktop Sep 1 hr anytime.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showUnlinkDialog = false
-                        onUnlinkDevice()
-                    }
-                ) {
-                    Text("Unlink", color = SeenColors.Error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUnlinkDialog = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
-    }
-
     if (showFreshDialog) {
         AlertDialog(
             onDismissRequest = { showFreshDialog = false },
@@ -638,17 +519,19 @@ fun OneHourDashboardScreen(
 private fun OneHourTaskRowCard(
     step: OneHourStep,
     isRunningHere: Boolean,
+    extendedMinutesHere: Int,
     runningSecondsLeft: Int?,
     pausedSecondsLeft: Int?,
     onToggleDone: () -> Unit,
     onTimerAction: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val isExtendedActive = isRunningHere && extendedMinutesHere > 0
     Surface(
-        color = if (isRunningHere) Color(0xFFFFF5EE) else SeenColors.SurfaceSoft,
+        color = if (isExtendedActive) Color(0xFFFFF4E5) else if (isRunningHere) Color(0xFFFFF5EE) else SeenColors.SurfaceSoft,
         border = BorderStroke(
             width = if (isRunningHere) 1.5.dp else 1.dp,
-            color = if (isRunningHere) SeenColors.Primary else SeenColors.Hairline,
+            color = if (isExtendedActive) Color(0xFFD97706) else if (isRunningHere) SeenColors.Primary else SeenColors.Hairline,
         ),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth(),
@@ -656,7 +539,7 @@ private fun OneHourTaskRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(start = 12.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -694,25 +577,37 @@ private fun OneHourTaskRowCard(
                     text = step.title,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (step.done) SeenColors.Muted else SeenColors.Ink,
-                    textDecoration = if (step.done) TextDecoration.LineThrough else TextDecoration.None,
+                    color = if (step.done && !isExtendedActive) SeenColors.Muted else SeenColors.Ink,
+                    textDecoration = if (step.done && !isExtendedActive) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (step.done) "Done" else if (isRunningHere) "Focus timer active" else if (pausedSecondsLeft != null) "Paused at ${formatSecondsMmSs(pausedSecondsLeft)}" else "Open",
+                    text = when {
+                        isExtendedActive -> "Extended mode ON (+${extendedMinutesHere}m)"
+                        isRunningHere -> "Focus timer active"
+                        step.done -> "Done"
+                        pausedSecondsLeft != null -> "Paused at ${formatSecondsMmSs(pausedSecondsLeft)}"
+                        else -> "Open"
+                    },
                     fontSize = 11.sp,
-                    color = if (isRunningHere) SeenColors.PrimaryActive else SeenColors.Muted,
+                    fontWeight = if (isExtendedActive) FontWeight.SemiBold else FontWeight.Normal,
+                    color = when {
+                        isExtendedActive -> Color(0xFFB45309)
+                        isRunningHere -> SeenColors.PrimaryActive
+                        else -> SeenColors.Muted
+                    },
                 )
             }
 
-            if (!step.done) {
+            if (!step.done || isRunningHere) {
                 OutlinedButton(
                     onClick = onTimerAction,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     border = BorderStroke(
                         1.dp,
                         when {
+                            isExtendedActive -> Color(0xFFD97706)
                             isRunningHere -> SeenColors.Primary
                             pausedSecondsLeft != null -> SeenColors.Amber
                             else -> SeenColors.Hairline
@@ -726,31 +621,32 @@ private fun OneHourTaskRowCard(
                             else -> Icons.Rounded.Timer
                         },
                         contentDescription = null,
-                        tint = if (isRunningHere) SeenColors.PrimaryActive else SeenColors.Ink,
+                        tint = if (isExtendedActive) Color(0xFFB45309) else if (isRunningHere) SeenColors.PrimaryActive else SeenColors.Ink,
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
                         text = when {
+                            isExtendedActive && runningSecondsLeft != null -> " EXT ${formatSecondsMmSs(runningSecondsLeft)}"
                             runningSecondsLeft != null -> " ${formatSecondsMmSs(runningSecondsLeft)}"
                             pausedSecondsLeft != null -> " ${formatSecondsMmSs(pausedSecondsLeft)}"
                             else -> " Start 1h"
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isRunningHere) SeenColors.PrimaryActive else SeenColors.Ink,
+                        color = if (isExtendedActive) Color(0xFFB45309) else if (isRunningHere) SeenColors.PrimaryActive else SeenColors.Ink,
                     )
                 }
             }
 
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Delete task",
                     tint = SeenColors.Muted,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

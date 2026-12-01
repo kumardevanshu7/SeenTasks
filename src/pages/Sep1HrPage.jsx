@@ -308,19 +308,64 @@ export default function Sep1HrPage() {
                 </p>
               </div>
             </div>
+          ) : isActive ? (
+            <div className="sep1hr-connected-card">
+              <div className="sep1hr-connected-top">
+                <div className="sep1hr-connected-device">
+                  <span className="sep1hr-connected-icon">
+                    <Smartphone size={18} />
+                  </span>
+                  <div>
+                    <strong>{config?.deviceName || "Seen 1hr Mobile"}</strong>
+                    <small>{user?.email || "Connected account"}</small>
+                  </div>
+                </div>
+                <span className="sep1hr-live-badge">
+                  <span className="sep1hr-live-dot" />
+                  Connected
+                </span>
+              </div>
+
+              <div className="sep1hr-connected-grid">
+                <div className="sep1hr-connected-stat">
+                  <span>Last mobile sync</span>
+                  <strong>
+                    {config?.lastSyncedAt ? formatIsoTime(config.lastSyncedAt) : "Waiting for sync…"}
+                  </strong>
+                </div>
+                <div className="sep1hr-connected-stat">
+                  <span>Active hash key</span>
+                  <code>{config?.hashPreview || "Encrypted"}</code>
+                </div>
+                <div className="sep1hr-connected-stat">
+                  <span>Paired / rotated</span>
+                  <strong>{formatIsoTime(config?.rotatedAt)}</strong>
+                </div>
+                <div className="sep1hr-connected-stat">
+                  <span>Live timer</span>
+                  <strong>
+                    {focusTimer?.running
+                      ? `Running (${String(Math.floor((focusTimer.secondsLeft || 0) / 60)).padStart(2, "0")}:${String((focusTimer.secondsLeft || 0) % 60).padStart(2, "0")})`
+                      : focusTimer?.active
+                        ? `Paused (${String(Math.floor((focusTimer.secondsLeft || 0) / 60)).padStart(2, "0")}:${String((focusTimer.secondsLeft || 0) % 60).padStart(2, "0")})`
+                        : "Idle"}
+                  </strong>
+                </div>
+              </div>
+
+              <p className="sep1hr-security-note">
+                Your phone is actively synced with this key. Click <strong>Create new hash value</strong>{" "}
+                above only if you want to pair another device or generate a fresh QR.
+              </p>
+            </div>
           ) : (
             <div className="sep1hr-qr-placeholder">
               <div className="sep1hr-placeholder-box">
                 <QrCode size={34} />
-                <strong>
-                  {isActive
-                    ? `Active digest saved (${config?.hashPreview || "encrypted"})`
-                    : "No active QR shown"}
-                </strong>
+                <strong>No active QR shown</strong>
                 <p>
-                  {isActive
-                    ? "For security, QR login tokens stay only in memory right after creation. Click 'Create new hash value' above to generate and scan a fresh QR (older paired sessions will need the new QR)."
-                    : "Click 'Create new hash value' above to mint your secret pairing hash and display your scannable QR code."}
+                  Click &apos;Create new hash value&apos; above to mint your secret pairing hash and
+                  display your scannable QR code.
                 </p>
               </div>
             </div>

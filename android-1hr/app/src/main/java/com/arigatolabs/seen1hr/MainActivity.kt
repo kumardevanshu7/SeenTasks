@@ -11,13 +11,55 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -35,16 +77,28 @@ import com.arigatolabs.seen1hr.data.PausedTaskTimer
 import com.arigatolabs.seen1hr.data.RemoteLiveTimer
 import com.arigatolabs.seen1hr.data.TimerPersistence
 import com.arigatolabs.seen1hr.data.TimerUiState
+import com.arigatolabs.seen1hr.ui.AnalyticsScreen
+import com.arigatolabs.seen1hr.ui.FocusMotivationDialog
+import com.arigatolabs.seen1hr.ui.LogsScreen
 import com.arigatolabs.seen1hr.ui.OneHourDashboardScreen
 import com.arigatolabs.seen1hr.ui.OtaUpdateDialog
 import com.arigatolabs.seen1hr.ui.QrScanScreen
 import com.arigatolabs.seen1hr.ui.Seen1HrTheme
+import com.arigatolabs.seen1hr.ui.SeenColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.Instant
 import java.util.UUID
+
+private enum class AppTab(val label: String) {
+    Focus("Focus"),
+    Logs("Logs"),
+    Analytics("Analytics"),
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +128,9 @@ class MainActivity : ComponentActivity() {
                 var pairingBusy by remember { mutableStateOf(false) }
                 var pairingError by remember { mutableStateOf<String?>(null) }
 
+                var activeTab by remember { mutableStateOf(AppTab.Focus) }
+                var showUnlinkDialog by remember { mutableStateOf(false) }
+
                 var flow by remember { mutableStateOf<OneHourFlow?>(null) }
                 var sessions by remember { mutableStateOf<List<FocusSessionRecord>>(emptyList()) }
                 var isSyncing by remember { mutableStateOf(session != null) }
@@ -82,10 +139,15 @@ class MainActivity : ComponentActivity() {
                 var lastSyncedLabel by remember { mutableStateOf("Synced") }
                 var timer by remember { mutableStateOf(TimerPersistence.decode(authManager.loadTimerStateJson())) }
 
+                val flowWriteMutex = remember { Mutex() }
+                var flowMutationVersion by remember { mutableLongStateOf(0L) }
+                var lastFlowMutationMs by remember { mutableLongStateOf(0L) }
+
                 var availableUpdate by remember { mutableStateOf<OtaReleaseInfo?>(null) }
                 var otaUiState by remember { mutableStateOf<OtaUiState>(OtaUiState.Hidden) }
                 var pendingInstallApk by remember { mutableStateOf<Pair<OtaReleaseInfo, File>?>(null) }
                 var timerPushJob by remember { mutableStateOf<Job?>(null) }
+                var showMotivationDialog by remember { mutableStateOf(false) }
 
                 fun persistTimerLocal(next: TimerUiState) {
                     timer = next
@@ -132,6 +194,7 @@ class MainActivity : ComponentActivity() {
                         mode = remote.mode.ifBlank { "oneHour" },
                         durationSeconds = remote.durationSeconds,
                         extendedMinutes = remote.extendedMinutes,
+                        hasExtended = remote.extendedMinutes > 0,
                         secondsLeft = computedLeft,
                         endTimeMs = if (nextRunning) remote.targetEndTime else null,
                         taskId = remote.taskId,
@@ -241,6 +304,45 @@ class MainActivity : ComponentActivity() {
                         m.contains("unexpected end of stream")
                 }
 
+                suspend fun pushLatestFlowUnderLock() {
+                    val activeSession = session ?: return
+                    val latestFlow = flow ?: return
+                    val idToken = authManager.getValidIdToken(activeSession).getOrElse { err ->
+                        if (isTransientNetworkMessage(err.message)) {
+                            isOfflineWaiting = true
+                        } else {
+                            syncError = "Saved locally; retry sync: ${err.message}"
+                        }
+                        return
+                    }
+                    repository.saveOneHourStepsAndBank(activeSession, idToken, latestFlow)
+                        .onSuccess {
+                            syncError = null
+                            isOfflineWaiting = false
+                            lastSyncedLabel = "Synced"
+                        }
+                        .onFailure { err ->
+                            if (isTransientNetworkMessage(err.message)) {
+                                isOfflineWaiting = true
+                            } else {
+                                syncError = err.message ?: "Could not save task"
+                            }
+                        }
+                }
+
+                fun mutateFlow(transform: (OneHourFlow) -> OneHourFlow) {
+                    val current = flow ?: return
+                    val updated = transform(current)
+                    flow = updated
+                    flowMutationVersion += 1L
+                    lastFlowMutationMs = System.currentTimeMillis()
+                    scope.launch {
+                        flowWriteMutex.withLock {
+                            pushLatestFlowUnderLock()
+                        }
+                    }
+                }
+
                 suspend fun syncAllFromCloud(
                     currentSession: PairedSession,
                     verifyHash: Boolean = true,
@@ -290,6 +392,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        val versionBeforeFetch = flowMutationVersion
                         val flowRes = repository.fetchOrCreateOneHourFlow(currentSession, idToken)
                         val sessRes = repository.fetchOneHourSessions(currentSession, idToken)
                         val liveTimerRes = repository.fetchLiveTimer(currentSession, idToken)
@@ -303,7 +406,13 @@ class MainActivity : ComponentActivity() {
                             continue
                         }
 
-                        flowRes.onSuccess { fetched -> flow = fetched }
+                        // Guard against overwriting an optimistic Add / Delete / Toggle with an older in-flight GET
+                        flowRes.onSuccess { fetched ->
+                            val cooldownOver = System.currentTimeMillis() - lastFlowMutationMs >= 2_500L
+                            if (!flowWriteMutex.isLocked && flowMutationVersion == versionBeforeFetch && (flow == null || cooldownOver)) {
+                                flow = fetched
+                            }
+                        }
                         sessRes.onSuccess { fetchedList -> sessions = fetchedList }
                         liveTimerRes.onSuccess { remoteTimer ->
                             if (remoteTimer != null) {
@@ -331,48 +440,81 @@ class MainActivity : ComponentActivity() {
                         return
                     }
 
-                    // All wake retries hit transient DNS/offline — stay calm in Connecting state without scary raw error
                     isSyncing = false
                     isOfflineWaiting = true
                     syncError = null
                 }
 
-                suspend fun pushFlowToCloud(updated: OneHourFlow) {
+                suspend fun saveFocusRecord(record: FocusSessionRecord) {
                     val activeSession = session ?: return
-                    flow = updated
-                    val idToken = authManager.getValidIdToken(activeSession).getOrElse { err ->
-                        if (isTransientNetworkMessage(err.message)) {
-                            isOfflineWaiting = true
-                        } else {
-                            syncError = "Saved locally; retry sync: ${err.message}"
-                        }
-                        return
+                    sessions = listOf(record) + sessions.filterNot { it.id == record.id }
+                    val idToken = authManager.getValidIdToken(activeSession).getOrNull() ?: return
+                    repository.upsertFocusSession(activeSession, idToken, record)
+                }
+
+                fun markTaskStepDoneIfNeeded(stepId: String?, completedAtIso: String) {
+                    if (stepId == null) return
+                    val step = flow?.steps?.firstOrNull { it.id == stepId } ?: return
+                    if (step.done) return
+                    val today = repository.todayDateKey()
+                    mutateFlow { cur ->
+                        cur.copy(
+                            steps = cur.steps.map { st ->
+                                if (st.id == stepId) st.copy(done = true, completedAt = completedAtIso) else st
+                            },
+                            dayKey = today,
+                        )
                     }
-                    repository.saveOneHourStepsAndBank(activeSession, idToken, updated)
-                        .onSuccess {
-                            syncError = null
-                            isOfflineWaiting = false
-                            lastSyncedLabel = "Synced"
-                        }
-                        .onFailure { err ->
-                            if (isTransientNetworkMessage(err.message)) {
-                                isOfflineWaiting = true
-                            } else {
-                                syncError = err.message ?: "Could not save task"
-                            }
-                        }
+                }
+
+                suspend fun handleNaturalTimerZero() {
+                    val current = timer
+                    val currentFlow = flow
+                    val nowIso = Instant.now().toString()
+                    val today = repository.todayDateKey()
+                    val sid = current.sessionId ?: UUID.randomUUID().toString()
+                    val nextPaused = current.pausedTasks.toMutableMap()
+                    current.taskId?.let { nextPaused.remove(it) }
+
+                    persistAndPushTimer(
+                        current.copy(
+                            active = true,
+                            running = false,
+                            paused = false,
+                            completed = true,
+                            secondsLeft = 0,
+                            endTimeMs = null,
+                            sessionId = sid,
+                            pausedTasks = nextPaused,
+                        )
+                    )
+
+                    markTaskStepDoneIfNeeded(current.taskId, nowIso)
+
+                    val record = FocusSessionRecord(
+                        id = sid,
+                        taskId = current.taskId,
+                        taskTitle = current.taskTitle,
+                        flowId = current.flowId ?: currentFlow?.id,
+                        mode = "oneHour",
+                        durationMinutes = current.durationMinutes,
+                        extendedMinutes = current.extendedMinutes,
+                        totalMinutes = current.durationMinutes + current.extendedMinutes,
+                        completedAt = nowIso,
+                        dateKey = today,
+                    )
+                    saveFocusRecord(record)
                 }
 
                 suspend fun completeAndLogFocusSession(markStepDone: Boolean) {
                     val current = timer
-                    val activeSession = session
                     val currentFlow = flow
                     val nowIso = Instant.now().toString()
                     val today = repository.todayDateKey()
+                    val sid = current.sessionId ?: UUID.randomUUID().toString()
 
                     val plannedTotalSec = ((current.durationMinutes + current.extendedMinutes) * 60).coerceAtLeast(60)
-                    val elapsedMinutes = ((plannedTotalSec - current.secondsLeft) / 60)
-                        .coerceAtLeast(1)
+                    val elapsedMinutes = ((plannedTotalSec - current.secondsLeft) / 60).coerceAtLeast(1)
                     val loggedTotal = if (current.secondsLeft == 0) {
                         current.durationMinutes + current.extendedMinutes
                     } else {
@@ -380,7 +522,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val record = FocusSessionRecord(
-                        id = UUID.randomUUID().toString(),
+                        id = sid,
                         taskId = current.taskId,
                         taskTitle = current.taskTitle,
                         flowId = current.flowId ?: currentFlow?.id,
@@ -407,24 +549,10 @@ class MainActivity : ComponentActivity() {
                         )
                     )
 
-                    if (markStepDone && currentFlow != null && current.taskId != null) {
-                        val updatedSteps = currentFlow.steps.map { st ->
-                            if (st.id == current.taskId) {
-                                st.copy(done = true, completedAt = nowIso)
-                            } else st
-                        }
-                        pushFlowToCloud(currentFlow.copy(steps = updatedSteps, dayKey = today))
+                    if (markStepDone) {
+                        markTaskStepDoneIfNeeded(current.taskId, nowIso)
                     }
-
-                    if (activeSession != null) {
-                        val idToken = authManager.getValidIdToken(activeSession).getOrNull()
-                        if (idToken != null) {
-                            repository.upsertFocusSession(activeSession, idToken, record)
-                                .onSuccess {
-                                    sessions = listOf(record) + sessions.filterNot { it.id == record.id }
-                                }
-                        }
-                    }
+                    saveFocusRecord(record)
                 }
 
                 // Startup OTA check + Just-Updated celebration check
@@ -479,16 +607,7 @@ class MainActivity : ComponentActivity() {
                         val left = ((endMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
                         if (left <= 0) {
                             playCompletionFeedback()
-                            persistAndPushTimer(
-                                timer.copy(
-                                    active = true,
-                                    running = false,
-                                    paused = false,
-                                    completed = true,
-                                    secondsLeft = 0,
-                                    endTimeMs = null,
-                                )
-                            )
+                            handleNaturalTimerZero()
                             break
                         }
                         if (left != timer.secondsLeft) {
@@ -545,241 +664,367 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 } else {
-                    OneHourDashboardScreen(
-                        session = currentSession,
-                        flow = flow,
-                        todayKey = repository.todayDateKey(),
-                        sessions = sessions,
-                        timer = timer,
-                        isSyncing = isSyncing,
-                        isOfflineWaiting = isOfflineWaiting,
-                        syncError = syncError,
-                        lastSyncedLabel = lastSyncedLabel,
-                        appVersionLabel = versionLabel,
-                        hasUpdateAvailable = availableUpdate != null,
-                        onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
-                        onRefreshSync = {
-                            scope.launch { syncAllFromCloud(currentSession, verifyHash = true) }
-                        },
-                        onUnlinkDevice = {
-                            authManager.clearSession()
-                            session = null
-                            flow = null
-                            sessions = emptyList()
-                            pairingError = null
-                        },
-                        onAddTask = { title ->
-                            val clean = title.trim().take(120)
-                            val f = flow ?: return@OneHourDashboardScreen
-                            val today = repository.todayDateKey()
-                            val catId = f.categories.firstOrNull()?.id ?: "cat-main"
-                            val newStep = OneHourStep(
-                                id = UUID.randomUUID().toString(),
-                                title = clean,
-                                done = false,
-                                categoryId = catId,
-                                dateKey = today,
+                    val todayKey = repository.todayDateKey()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(SeenColors.Canvas)
+                            .statusBarsPadding(),
+                    ) {
+                        SeenSharedTopBar(
+                            session = currentSession,
+                            showSyncing = isSyncing || isOfflineWaiting || flow == null,
+                            isOfflineWaiting = isOfflineWaiting,
+                            syncError = syncError,
+                            lastSyncedLabel = lastSyncedLabel,
+                            appVersionLabel = versionLabel,
+                            hasUpdateAvailable = availableUpdate != null,
+                            onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
+                            onRefreshSync = {
+                                scope.launch { syncAllFromCloud(currentSession, verifyHash = true) }
+                            },
+                            onRequestUnlink = { showUnlinkDialog = true },
+                        )
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            when (activeTab) {
+                                AppTab.Focus -> OneHourDashboardScreen(
+                                    session = currentSession,
+                                    flow = flow,
+                                    todayKey = todayKey,
+                                    sessions = sessions,
+                                    timer = timer,
+                                    syncError = syncError,
+                                    onOpenLogsTab = { activeTab = AppTab.Logs },
+                                    onAddTask = { title ->
+                                        val clean = title.trim().take(120)
+                                        val today = repository.todayDateKey()
+                                        mutateFlow { f ->
+                                            val catId = f.categories.firstOrNull()?.id ?: "cat-main"
+                                            val newStep = OneHourStep(
+                                                id = UUID.randomUUID().toString(),
+                                                title = clean,
+                                                done = false,
+                                                categoryId = catId,
+                                                dateKey = today,
+                                            )
+                                            val updatedBank = (listOf(clean) + f.taskBank)
+                                                .distinctBy { it.lowercase() }
+                                                .take(150)
+                                            f.copy(
+                                                steps = f.steps + newStep,
+                                                taskBank = updatedBank,
+                                                dayKey = today,
+                                            )
+                                        }
+                                    },
+                                    onToggleTask = { target ->
+                                        val today = repository.todayDateKey()
+                                        val nextDone = !target.done
+                                        val nextCompletedAt = if (nextDone) Instant.now().toString() else null
+                                        if (nextDone && timer.pausedTasks.containsKey(target.id)) {
+                                            persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
+                                        }
+                                        mutateFlow { f ->
+                                            f.copy(
+                                                steps = f.steps.map {
+                                                    if (it.id == target.id) it.copy(done = nextDone, completedAt = nextCompletedAt) else it
+                                                },
+                                                dayKey = today,
+                                            )
+                                        }
+                                    },
+                                    onDeleteTask = { target ->
+                                        if (timer.taskId == target.id) {
+                                            persistAndPushTimer(TimerUiState(pausedTasks = timer.pausedTasks - target.id))
+                                        } else if (timer.pausedTasks.containsKey(target.id)) {
+                                            persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
+                                        }
+                                        mutateFlow { f ->
+                                            f.copy(steps = f.steps.filterNot { it.id == target.id })
+                                        }
+                                    },
+                                    onRemoveSuggestion = { title ->
+                                        val targetLower = title.trim().lowercase()
+                                        mutateFlow { f ->
+                                            f.copy(taskBank = f.taskBank.filterNot { it.trim().lowercase() == targetLower })
+                                        }
+                                    },
+                                    onClearTodaySteps = {
+                                        val today = repository.todayDateKey()
+                                        persistAndPushTimer(TimerUiState())
+                                        mutateFlow { f ->
+                                            val nextBank = (f.steps.map { it.title } + f.taskBank)
+                                                .distinctBy { it.trim().lowercase() }
+                                                .take(150)
+                                            f.copy(
+                                                steps = emptyList(),
+                                                taskBank = nextBank,
+                                                dayKey = today,
+                                            )
+                                        }
+                                    },
+                                    onStartTaskTimer = { step ->
+                                        val current = timer
+                                        val updatedPaused = current.pausedTasks.toMutableMap()
+                                        val prevTaskId = current.taskId
+                                        if (
+                                            prevTaskId != null &&
+                                            prevTaskId != step.id &&
+                                            (current.running || current.paused || current.active) &&
+                                            current.secondsLeft > 0
+                                        ) {
+                                            updatedPaused[prevTaskId] = PausedTaskTimer(
+                                                taskId = prevTaskId,
+                                                taskTitle = current.taskTitle,
+                                                secondsLeft = current.secondsLeft,
+                                                durationSeconds = current.durationSeconds,
+                                                mode = current.mode,
+                                                flowId = current.flowId,
+                                                extendedMinutes = current.extendedMinutes,
+                                            )
+                                        }
+
+                                        val saved = updatedPaused.remove(step.id)
+                                        val resumeSecs = saved?.secondsLeft ?: 3600
+                                        val resumeDurSec = saved?.durationSeconds ?: 3600
+                                        val endMs = System.currentTimeMillis() + resumeSecs * 1000L
+
+                                        persistAndPushTimer(
+                                            TimerUiState(
+                                                active = true,
+                                                running = true,
+                                                paused = false,
+                                                completed = false,
+                                                mode = saved?.mode ?: "oneHour",
+                                                durationSeconds = resumeDurSec,
+                                                extendedMinutes = saved?.extendedMinutes ?: 0,
+                                                hasExtended = (saved?.extendedMinutes ?: 0) > 0,
+                                                secondsLeft = resumeSecs,
+                                                endTimeMs = endMs,
+                                                taskId = step.id,
+                                                taskTitle = step.title,
+                                                flowId = flow?.id,
+                                                pausedTasks = updatedPaused,
+                                            )
+                                        )
+                                    },
+                                    onDialMinutesChange = { mins ->
+                                        val clamped = mins.coerceIn(5, 60)
+                                        if (!timer.running) {
+                                            persistAndPushTimer(
+                                                timer.copy(
+                                                    durationSeconds = clamped * 60,
+                                                    secondsLeft = clamped * 60,
+                                                    extendedMinutes = 0,
+                                                    hasExtended = false,
+                                                    sessionId = null,
+                                                    completed = false,
+                                                    paused = false,
+                                                ),
+                                                debounceMs = 250L,
+                                            )
+                                        }
+                                    },
+                                    onTimerStartOrResume = {
+                                        val secs = timer.secondsLeft.coerceAtLeast(60)
+                                        persistAndPushTimer(
+                                            timer.copy(
+                                                active = true,
+                                                running = true,
+                                                paused = false,
+                                                completed = false,
+                                                secondsLeft = secs,
+                                                endTimeMs = System.currentTimeMillis() + secs * 1000L,
+                                                flowId = timer.flowId ?: flow?.id,
+                                            )
+                                        )
+                                    },
+                                    onTimerPause = {
+                                        val updatedPaused = timer.pausedTasks.toMutableMap()
+                                        val exactLeft = if (timer.running && timer.endTimeMs != null) {
+                                            ((timer.endTimeMs!! - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(1)
+                                        } else {
+                                            timer.secondsLeft
+                                        }
+                                        timer.taskId?.let { tid ->
+                                            updatedPaused[tid] = PausedTaskTimer(
+                                                taskId = tid,
+                                                taskTitle = timer.taskTitle,
+                                                secondsLeft = exactLeft,
+                                                durationSeconds = timer.durationSeconds,
+                                                mode = timer.mode,
+                                                flowId = timer.flowId,
+                                                extendedMinutes = timer.extendedMinutes,
+                                            )
+                                        }
+                                        persistAndPushTimer(
+                                            timer.copy(
+                                                active = true,
+                                                running = false,
+                                                paused = true,
+                                                secondsLeft = exactLeft,
+                                                endTimeMs = null,
+                                                pausedTasks = updatedPaused,
+                                            )
+                                        )
+                                    },
+                                    onTimerReset = {
+                                        val updatedPaused = timer.pausedTasks.toMutableMap()
+                                        timer.taskId?.let { updatedPaused.remove(it) }
+                                        persistAndPushTimer(
+                                            TimerUiState(
+                                                active = false,
+                                                running = false,
+                                                paused = false,
+                                                completed = false,
+                                                durationSeconds = 3600,
+                                                secondsLeft = 3600,
+                                                taskId = timer.taskId,
+                                                taskTitle = timer.taskTitle,
+                                                flowId = timer.flowId,
+                                                pausedTasks = updatedPaused,
+                                            )
+                                        )
+                                    },
+                                    onTimerExtendMinutes = { addMins ->
+                                        if (timer.hasExtended) {
+                                            showMotivationDialog = true
+                                        } else {
+                                            val mins = addMins.coerceIn(5, 60)
+                                            val nextSecs = timer.secondsLeft.coerceAtLeast(0) + mins * 60
+                                            val nextExtended = timer.extendedMinutes + mins
+                                            val nextEnd = System.currentTimeMillis() + nextSecs * 1000L
+                                            val sid = timer.sessionId
+                                            persistAndPushTimer(
+                                                timer.copy(
+                                                    active = true,
+                                                    running = true,
+                                                    paused = false,
+                                                    completed = false,
+                                                    extendedMinutes = nextExtended,
+                                                    hasExtended = true,
+                                                    secondsLeft = nextSecs,
+                                                    endTimeMs = nextEnd,
+                                                )
+                                            )
+                                            if (sid != null) {
+                                                val existing = sessions.firstOrNull { it.id == sid }
+                                                val updatedRec = FocusSessionRecord(
+                                                    id = sid,
+                                                    taskId = timer.taskId,
+                                                    taskTitle = timer.taskTitle,
+                                                    flowId = timer.flowId ?: flow?.id,
+                                                    mode = "oneHour",
+                                                    durationMinutes = existing?.durationMinutes ?: timer.durationMinutes,
+                                                    extendedMinutes = (existing?.extendedMinutes ?: 0) + mins,
+                                                    totalMinutes = (existing?.durationMinutes ?: timer.durationMinutes) + (existing?.extendedMinutes ?: 0) + mins,
+                                                    completedAt = existing?.completedAt ?: Instant.now().toString(),
+                                                    dateKey = existing?.dateKey ?: repository.todayDateKey(),
+                                                )
+                                                scope.launch { saveFocusRecord(updatedRec) }
+                                            }
+                                        }
+                                    },
+                                    onTimerCompleteAndLog = {
+                                        scope.launch { completeAndLogFocusSession(markStepDone = true) }
+                                    },
+                                )
+
+                                AppTab.Logs -> LogsScreen(
+                                    session = currentSession,
+                                    flow = flow,
+                                    todayKey = todayKey,
+                                    sessions = sessions,
+                                )
+
+                                AppTab.Analytics -> AnalyticsScreen(
+                                    session = currentSession,
+                                    flow = flow,
+                                    todayKey = todayKey,
+                                    sessions = sessions,
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = SeenColors.Hairline, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = SeenColors.SurfaceSoft,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.navigationBarsPadding(),
+                        ) {
+                            NavigationBarItem(
+                                selected = activeTab == AppTab.Focus,
+                                onClick = { activeTab = AppTab.Focus },
+                                icon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                                label = { Text("Focus", fontWeight = FontWeight.Medium) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = SeenColors.PrimaryActive,
+                                    selectedTextColor = SeenColors.Ink,
+                                    indicatorColor = Color(0xFFFFE7DB),
+                                    unselectedIconColor = SeenColors.Muted,
+                                    unselectedTextColor = SeenColors.Muted,
+                                ),
                             )
-                            val updatedBank = (listOf(clean) + f.taskBank)
-                                .distinctBy { it.lowercase() }
-                                .take(150)
-                            scope.launch {
-                                pushFlowToCloud(
-                                    f.copy(
-                                        steps = f.steps + newStep,
-                                        taskBank = updatedBank,
-                                        dayKey = today,
-                                    )
-                                )
-                            }
-                        },
-                        onToggleTask = { target ->
-                            val f = flow ?: return@OneHourDashboardScreen
-                            val today = repository.todayDateKey()
-                            val nextDone = !target.done
-                            val nextCompletedAt = if (nextDone) Instant.now().toString() else null
-                            val updatedSteps = f.steps.map {
-                                if (it.id == target.id) it.copy(done = nextDone, completedAt = nextCompletedAt) else it
-                            }
-                            if (nextDone && timer.pausedTasks.containsKey(target.id)) {
-                                persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
-                            }
-                            scope.launch {
-                                pushFlowToCloud(f.copy(steps = updatedSteps, dayKey = today))
-                            }
-                        },
-                        onDeleteTask = { target ->
-                            val f = flow ?: return@OneHourDashboardScreen
-                            val updatedSteps = f.steps.filterNot { it.id == target.id }
-                            if (timer.taskId == target.id) {
-                                persistAndPushTimer(TimerUiState(pausedTasks = timer.pausedTasks - target.id))
-                            } else if (timer.pausedTasks.containsKey(target.id)) {
-                                persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
-                            }
-                            scope.launch {
-                                pushFlowToCloud(f.copy(steps = updatedSteps))
-                            }
-                        },
-                        onRemoveSuggestion = { title ->
-                            val f = flow ?: return@OneHourDashboardScreen
-                            val targetLower = title.trim().lowercase()
-                            val nextBank = f.taskBank.filterNot { it.trim().lowercase() == targetLower }
-                            scope.launch {
-                                pushFlowToCloud(f.copy(taskBank = nextBank))
-                            }
-                        },
-                        onClearTodaySteps = {
-                            val f = flow ?: return@OneHourDashboardScreen
-                            val today = repository.todayDateKey()
-                            val nextBank = (f.steps.map { it.title } + f.taskBank)
-                                .distinctBy { it.trim().lowercase() }
-                                .take(150)
-                            persistAndPushTimer(TimerUiState())
-                            scope.launch {
-                                pushFlowToCloud(
-                                    f.copy(
-                                        steps = emptyList(),
-                                        taskBank = nextBank,
-                                        dayKey = today,
-                                    )
-                                )
-                            }
-                        },
-                        onStartTaskTimer = { step ->
-                            val current = timer
-                            val updatedPaused = current.pausedTasks.toMutableMap()
-                            val prevTaskId = current.taskId
-                            if (
-                                prevTaskId != null &&
-                                prevTaskId != step.id &&
-                                (current.running || current.paused || current.active) &&
-                                current.secondsLeft > 0
+                            NavigationBarItem(
+                                selected = activeTab == AppTab.Logs,
+                                onClick = { activeTab = AppTab.Logs },
+                                icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                                label = { Text("Logs", fontWeight = FontWeight.Medium) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = SeenColors.PrimaryActive,
+                                    selectedTextColor = SeenColors.Ink,
+                                    indicatorColor = Color(0xFFFFE7DB),
+                                    unselectedIconColor = SeenColors.Muted,
+                                    unselectedTextColor = SeenColors.Muted,
+                                ),
+                            )
+                            NavigationBarItem(
+                                selected = activeTab == AppTab.Analytics,
+                                onClick = { activeTab = AppTab.Analytics },
+                                icon = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
+                                label = { Text("Analytics", fontWeight = FontWeight.Medium) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = SeenColors.PrimaryActive,
+                                    selectedTextColor = SeenColors.Ink,
+                                    indicatorColor = Color(0xFFFFE7DB),
+                                    unselectedIconColor = SeenColors.Muted,
+                                    unselectedTextColor = SeenColors.Muted,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                if (showUnlinkDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showUnlinkDialog = false },
+                        title = { Text("Unlink SeenTasks Account?") },
+                        text = { Text("You will return to the Scan QR screen. You can scan a new QR from desktop Sep 1 hr anytime.") },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showUnlinkDialog = false
+                                    authManager.clearSession()
+                                    session = null
+                                    flow = null
+                                    sessions = emptyList()
+                                    pairingError = null
+                                }
                             ) {
-                                updatedPaused[prevTaskId] = PausedTaskTimer(
-                                    taskId = prevTaskId,
-                                    taskTitle = current.taskTitle,
-                                    secondsLeft = current.secondsLeft,
-                                    durationSeconds = current.durationSeconds,
-                                    mode = current.mode,
-                                    flowId = current.flowId,
-                                    extendedMinutes = current.extendedMinutes,
-                                )
-                            }
-
-                            val saved = updatedPaused.remove(step.id)
-                            val resumeSecs = saved?.secondsLeft ?: 3600
-                            val resumeDurSec = saved?.durationSeconds ?: 3600
-                            val endMs = System.currentTimeMillis() + resumeSecs * 1000L
-
-                            persistAndPushTimer(
-                                TimerUiState(
-                                    active = true,
-                                    running = true,
-                                    paused = false,
-                                    completed = false,
-                                    mode = saved?.mode ?: "oneHour",
-                                    durationSeconds = resumeDurSec,
-                                    extendedMinutes = saved?.extendedMinutes ?: 0,
-                                    secondsLeft = resumeSecs,
-                                    endTimeMs = endMs,
-                                    taskId = step.id,
-                                    taskTitle = step.title,
-                                    flowId = flow?.id,
-                                    pausedTasks = updatedPaused,
-                                )
-                            )
-                        },
-                        onDialMinutesChange = { mins ->
-                            val clamped = mins.coerceIn(5, 60)
-                            if (!timer.running && !timer.completed) {
-                                persistAndPushTimer(
-                                    timer.copy(
-                                        durationSeconds = clamped * 60,
-                                        secondsLeft = clamped * 60,
-                                        extendedMinutes = 0,
-                                        paused = false,
-                                    ),
-                                    debounceMs = 250L,
-                                )
+                                Text("Unlink", color = SeenColors.Error)
                             }
                         },
-                        onTimerStartOrResume = {
-                            val secs = timer.secondsLeft.coerceAtLeast(60)
-                            persistAndPushTimer(
-                                timer.copy(
-                                    active = true,
-                                    running = true,
-                                    paused = false,
-                                    completed = false,
-                                    secondsLeft = secs,
-                                    endTimeMs = System.currentTimeMillis() + secs * 1000L,
-                                    flowId = timer.flowId ?: flow?.id,
-                                )
-                            )
-                        },
-                        onTimerPause = {
-                            val updatedPaused = timer.pausedTasks.toMutableMap()
-                            val exactLeft = if (timer.running && timer.endTimeMs != null) {
-                                ((timer.endTimeMs!! - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(1)
-                            } else {
-                                timer.secondsLeft
+                        dismissButton = {
+                            TextButton(onClick = { showUnlinkDialog = false }) {
+                                Text("Cancel")
                             }
-                            timer.taskId?.let { tid ->
-                                updatedPaused[tid] = PausedTaskTimer(
-                                    taskId = tid,
-                                    taskTitle = timer.taskTitle,
-                                    secondsLeft = exactLeft,
-                                    durationSeconds = timer.durationSeconds,
-                                    mode = timer.mode,
-                                    flowId = timer.flowId,
-                                    extendedMinutes = timer.extendedMinutes,
-                                )
-                            }
-                            persistAndPushTimer(
-                                timer.copy(
-                                    active = true,
-                                    running = false,
-                                    paused = true,
-                                    secondsLeft = exactLeft,
-                                    endTimeMs = null,
-                                    pausedTasks = updatedPaused,
-                                )
-                            )
-                        },
-                        onTimerReset = {
-                            val updatedPaused = timer.pausedTasks.toMutableMap()
-                            timer.taskId?.let { updatedPaused.remove(it) }
-                            persistAndPushTimer(
-                                TimerUiState(
-                                    active = false,
-                                    running = false,
-                                    paused = false,
-                                    completed = false,
-                                    durationSeconds = 3600,
-                                    secondsLeft = 3600,
-                                    taskId = timer.taskId,
-                                    taskTitle = timer.taskTitle,
-                                    flowId = timer.flowId,
-                                    pausedTasks = updatedPaused,
-                                )
-                            )
-                        },
-                        onTimerAdd10Min = {
-                            val nextSecs = timer.secondsLeft + 600
-                            val nextEnd = if (timer.running) System.currentTimeMillis() + nextSecs * 1000L else null
-                            persistAndPushTimer(
-                                timer.copy(
-                                    active = true,
-                                    extendedMinutes = timer.extendedMinutes + 10,
-                                    secondsLeft = nextSecs,
-                                    endTimeMs = nextEnd,
-                                )
-                            )
-                        },
-                        onTimerCompleteAndLog = {
-                            scope.launch { completeAndLogFocusSession(markStepDone = true) }
                         },
                     )
+                }
+
+                if (showMotivationDialog) {
+                    FocusMotivationDialog(onDismiss = { showMotivationDialog = false })
                 }
 
                 OtaUpdateDialog(
@@ -792,5 +1037,136 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SeenSharedTopBar(
+    session: PairedSession,
+    showSyncing: Boolean,
+    isOfflineWaiting: Boolean,
+    syncError: String?,
+    lastSyncedLabel: String,
+    appVersionLabel: String,
+    hasUpdateAvailable: Boolean,
+    onCheckUpdate: () -> Unit,
+    onRefreshSync: () -> Unit,
+    onRequestUnlink: () -> Unit,
+) {
+    val badgeBg = when {
+        syncError != null -> SeenColors.ErrorBg
+        showSyncing -> Color(0xFFFFF5E8)
+        else -> SeenColors.SuccessBg
+    }
+    val badgeDot = when {
+        syncError != null -> SeenColors.Error
+        showSyncing -> SeenColors.Amber
+        else -> SeenColors.Success
+    }
+    val badgeText = when {
+        syncError != null -> "Sync issue"
+        isOfflineWaiting -> "Connecting…"
+        showSyncing -> "Syncing…"
+        else -> lastSyncedLabel
+    }
+    val badgeTextColor = when {
+        syncError != null -> SeenColors.Error
+        showSyncing -> Color(0xFF9A5518)
+        else -> SeenColors.SuccessText
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SeenColors.Canvas),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Seen 1hr",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Serif,
+                        color = SeenColors.Ink,
+                    )
+                    Surface(
+                        color = badgeBg,
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(badgeDot)
+                            )
+                            Text(
+                                text = badgeText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeTextColor,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = session.email.ifBlank { session.displayName.ifBlank { "Firebase Paired" } },
+                    fontSize = 11.sp,
+                    color = SeenColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onCheckUpdate) {
+                    Box {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = "Check app updates ($appVersionLabel)",
+                            tint = if (hasUpdateAvailable) SeenColors.PrimaryActive else SeenColors.Muted,
+                        )
+                        if (hasUpdateAvailable) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(SeenColors.Primary)
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onRefreshSync) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh sync",
+                        tint = SeenColors.Ink,
+                    )
+                }
+                IconButton(onClick = onRequestUnlink) {
+                    Icon(
+                        imageVector = Icons.Rounded.LinkOff,
+                        contentDescription = "Unlink QR account",
+                        tint = SeenColors.Muted,
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = SeenColors.Hairline, thickness = 1.dp)
     }
 }

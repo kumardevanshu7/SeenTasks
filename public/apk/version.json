@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "1.2.2",
+  "versionCode": 7,
+  "versionName": "1.4.0",
   "apkUrl": "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/seen-1hr.apk",
-  "notes": "Added Arigato Labs studio footer card and direct link to main SeenTasks web app",
-  "updatedAt": "2026-12-01T18:00:00Z"
+  "notes": "Extended Mode ON indicator on active tasks, dedicated Date-wise Logs & Focus Analytics tabs, and instant 0ms single-tap add/delete sync lock",
+  "updatedAt": "2026-12-01T18:24:00Z"
 }
