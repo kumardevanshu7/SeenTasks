@@ -27,6 +27,7 @@ const BinPage = lazy(() => import("./pages/BinPage"));
 const TeamPage = lazy(() => import("./pages/TeamPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const ExplorePage = lazy(() => import("./pages/ExplorePage"));
+const Sep1HrPage = lazy(() => import("./pages/Sep1HrPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
@@ -83,6 +84,8 @@ export default function App() {
             <Route path="1hr" element={<OneHourPage />} />
             <Route path="1-hour" element={<Navigate to="/app/1hr" replace />} />
             <Route path="one-hour" element={<Navigate to="/app/1hr" replace />} />
+            <Route path="sep-1hr" element={<Sep1HrPage />} />
+            <Route path="sep1hr" element={<Navigate to="/app/sep-1hr" replace />} />
             <Route path="flows" element={<FlowsPage />} />
             <Route path="flows/:flowId" element={<FlowPage />} />
             <Route path="reports" element={<ReportPage />} />

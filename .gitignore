@@ -34,3 +34,11 @@ serviceAccountKey.json
 *.njsproj
 *.sln
 *.sw?
+
+# Android Companion Build Artifacts (keep source & output apk/seen-1hr.apk)
+android-1hr/.gradle/
+android-1hr/build/
+android-1hr/app/build/
+android-1hr/local.properties
+android-1hr/.idea/
+*.iml

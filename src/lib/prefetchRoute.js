@@ -7,6 +7,7 @@ const loaders = {
   "/app/team": () => import("../pages/TeamPage"),
   "/app/settings": () => import("../pages/SettingsPage"),
   "/app/explore": () => import("../pages/ExplorePage"),
+  "/app/sep-1hr": () => import("../pages/Sep1HrPage"),
 };
 
 const warmed = new Set();

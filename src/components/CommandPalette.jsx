@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Settings,
+  Smartphone,
   Sparkles,
   Timer,
   Trash2,
@@ -128,6 +129,18 @@ export default function CommandPalette() {
         shortcut: "G H",
         action: () => {
           navigate("/app/1hr");
+          setOpen(false);
+        },
+      },
+      {
+        id: "nav-sep-1hr",
+        type: "navigation",
+        icon: <Smartphone size={16} />,
+        title: "Sep 1 hr (Android APK & QR Pairing)",
+        category: "Pages",
+        shortcut: "G M",
+        action: () => {
+          navigate("/app/sep-1hr");
           setOpen(false);
         },
       },

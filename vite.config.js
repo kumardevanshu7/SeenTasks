@@ -74,6 +74,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/apk\//, /\.apk$/i],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         globPatterns: ["**/*.{js,css,html,png,ico,woff2,webmanifest}"],

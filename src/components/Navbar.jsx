@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, CheckSquare, ClipboardList, Command, GitBranch, LogOut, Menu, Plus, Settings, Timer, Trash2, TrendingUp, Users, X } from "lucide-react";
+import { BookOpen, CheckSquare, ClipboardList, Command, GitBranch, LogOut, Menu, Plus, Settings, Smartphone, Timer, Trash2, TrendingUp, Users, X } from "lucide-react";
 import { useTaskStore } from "../store/useTaskStore";
 import { useAuth } from "../hooks/useAuth";
 import Logo from "./Logo";
@@ -147,6 +147,15 @@ export default function Navbar() {
             ) : (
               oneHourOpenCount > 0 && <em>{oneHourOpenCount}</em>
             )}
+          </NavLink>
+          <NavLink
+            to="/app/sep-1hr"
+            className={linkClass}
+            onClick={() => setOpen(false)}
+            {...warmProps("/app/sep-1hr")}
+          >
+            <Smartphone size={17} />
+            <span>Sep 1 hr</span>
           </NavLink>
           <NavLink
             to="/app/flows"
