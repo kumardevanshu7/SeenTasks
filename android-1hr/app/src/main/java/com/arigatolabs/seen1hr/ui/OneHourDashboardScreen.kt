@@ -80,6 +80,7 @@ fun OneHourDashboardScreen(
     sessions: List<FocusSessionRecord>,
     timer: TimerUiState,
     isSyncing: Boolean,
+    isOfflineWaiting: Boolean,
     syncError: String?,
     lastSyncedLabel: String,
     appVersionLabel: String,
@@ -126,6 +127,31 @@ fun OneHourDashboardScreen(
         }
     }
 
+    val showSkeleton = flow == null
+    val shimmerBrush = rememberSeenShimmerBrush()
+    val showSyncingState = isSyncing || isOfflineWaiting || showSkeleton
+    val badgeBg = when {
+        syncError != null -> SeenColors.ErrorBg
+        showSyncingState -> Color(0xFFFFF5E8)
+        else -> SeenColors.SuccessBg
+    }
+    val badgeDot = when {
+        syncError != null -> SeenColors.Error
+        showSyncingState -> SeenColors.Amber
+        else -> SeenColors.Success
+    }
+    val badgeText = when {
+        syncError != null -> "Sync issue"
+        isOfflineWaiting -> "Connecting…"
+        isSyncing || showSkeleton -> "Syncing…"
+        else -> lastSyncedLabel
+    }
+    val badgeTextColor = when {
+        syncError != null -> SeenColors.Error
+        showSyncingState -> Color(0xFF9A5518)
+        else -> SeenColors.SuccessText
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -156,7 +182,7 @@ fun OneHourDashboardScreen(
                             color = SeenColors.Ink,
                         )
                         Surface(
-                            color = if (syncError != null) SeenColors.ErrorBg else SeenColors.SuccessBg,
+                            color = badgeBg,
                             shape = RoundedCornerShape(999.dp),
                         ) {
                             Row(
@@ -168,23 +194,13 @@ fun OneHourDashboardScreen(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                syncError != null -> SeenColors.Error
-                                                isSyncing -> SeenColors.Amber
-                                                else -> SeenColors.Success
-                                            }
-                                        )
+                                        .background(badgeDot)
                                 )
                                 Text(
-                                    text = when {
-                                        syncError != null -> "Sync issue"
-                                        isSyncing -> "Syncing…"
-                                        else -> lastSyncedLabel
-                                    },
+                                    text = badgeText,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (syncError != null) SeenColors.Error else SeenColors.SuccessText,
+                                    color = badgeTextColor,
                                 )
                             }
                         }
@@ -235,6 +251,19 @@ fun OneHourDashboardScreen(
             }
         }
 
+        if (showSyncingState) {
+            item {
+                LinearProgressIndicator(
+                    color = SeenColors.Primary,
+                    trackColor = SeenColors.Hairline,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                )
+            }
+        }
+
         if (!syncError.isNullOrBlank()) {
             item {
                 Surface(
@@ -253,65 +282,76 @@ fun OneHourDashboardScreen(
             }
         }
 
-        // Progress Overview
+        // Progress Overview (Skeleton while initial sync completes)
         item {
-            Surface(
-                color = SeenColors.SurfaceSoft,
-                border = BorderStroke(1.dp, SeenColors.Hairline),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            if (showSkeleton) {
+                ProgressSkeletonCard(shimmerBrush)
+            } else {
+                Surface(
+                    color = SeenColors.SurfaceSoft,
+                    border = BorderStroke(1.dp, SeenColors.Hairline),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "1 Hr Work · $todayKey",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SeenColors.Ink,
-                        )
-                        Text(
-                            text = "$doneCount/$totalCount ($pct%)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (totalCount > 0 && doneCount == totalCount) SeenColors.SuccessText else SeenColors.PrimaryActive,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "1 Hr Work · $todayKey",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SeenColors.Ink,
+                            )
+                            Text(
+                                text = "$doneCount/$totalCount ($pct%)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (totalCount > 0 && doneCount == totalCount) SeenColors.SuccessText else SeenColors.PrimaryActive,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { if (totalCount == 0) 0f else doneCount.toFloat() / totalCount.toFloat() },
+                            color = if (totalCount > 0 && doneCount == totalCount) SeenColors.Success else SeenColors.Primary,
+                            trackColor = SeenColors.SurfaceStrong,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(999.dp)),
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { if (totalCount == 0) 0f else doneCount.toFloat() / totalCount.toFloat() },
-                        color = if (totalCount > 0 && doneCount == totalCount) SeenColors.Success else SeenColors.Primary,
-                        trackColor = SeenColors.SurfaceStrong,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(999.dp)),
-                    )
                 }
             }
         }
 
         // Interactive Circular Focus Timer
         item {
-            TimerDialCard(
-                timer = timer,
-                onDialMinutesChange = onDialMinutesChange,
-                onStartOrResume = onTimerStartOrResume,
-                onPause = onTimerPause,
-                onReset = onTimerReset,
-                onAdd10Min = onTimerAdd10Min,
-                onCompleteAndLog = onTimerCompleteAndLog,
-            )
+            if (showSkeleton && !timer.running) {
+                TimerSkeletonCard(shimmerBrush)
+            } else {
+                TimerDialCard(
+                    timer = timer,
+                    onDialMinutesChange = onDialMinutesChange,
+                    onStartOrResume = onTimerStartOrResume,
+                    onPause = onTimerPause,
+                    onReset = onTimerReset,
+                    onAdd10Min = onTimerAdd10Min,
+                    onCompleteAndLog = onTimerCompleteAndLog,
+                )
+            }
         }
 
         // Add 1-Hour Work Task Box + Start Fresh
         item {
-            Surface(
+            if (showSkeleton) {
+                AddTaskSkeletonCard(shimmerBrush)
+            } else {
+                Surface(
                 color = SeenColors.SurfaceSoft,
                 border = BorderStroke(1.dp, SeenColors.Hairline),
                 shape = RoundedCornerShape(16.dp),
@@ -409,12 +449,13 @@ fun OneHourDashboardScreen(
                     }
                 }
             }
+            }
         }
 
         // Today's 1-Hr Task Queue Header
         item {
             Text(
-                text = "TODAY'S 1-HR QUEUE (${activeSteps.size})",
+                text = if (showSkeleton) "TODAY'S 1-HR QUEUE" else "TODAY'S 1-HR QUEUE (${activeSteps.size})",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp,
@@ -423,7 +464,11 @@ fun OneHourDashboardScreen(
             )
         }
 
-        if (activeSteps.isEmpty()) {
+        if (showSkeleton) {
+            items(3) {
+                TaskRowSkeletonCard(shimmerBrush)
+            }
+        } else if (activeSteps.isEmpty()) {
             item {
                 Surface(
                     color = SeenColors.SurfaceSoft,
@@ -471,7 +516,7 @@ fun OneHourDashboardScreen(
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "RECENT 1-HR SESSIONS (${sessions.size})",
+                text = if (showSkeleton) "RECENT 1-HR SESSIONS" else "RECENT 1-HR SESSIONS (${sessions.size})",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp,
@@ -480,7 +525,11 @@ fun OneHourDashboardScreen(
             )
         }
 
-        if (sessions.isEmpty()) {
+        if (showSkeleton) {
+            items(2) {
+                SessionRowSkeletonCard(shimmerBrush)
+            }
+        } else if (sessions.isEmpty()) {
             item {
                 Surface(
                     color = SeenColors.SurfaceSoft,

@@ -8,6 +8,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
@@ -48,7 +49,16 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+        )
 
         val authManager = AuthPairingManager(applicationContext)
         val repository = OneHourRepository(authManager.httpClient)
@@ -66,7 +76,8 @@ class MainActivity : ComponentActivity() {
 
                 var flow by remember { mutableStateOf<OneHourFlow?>(null) }
                 var sessions by remember { mutableStateOf<List<FocusSessionRecord>>(emptyList()) }
-                var isSyncing by remember { mutableStateOf(false) }
+                var isSyncing by remember { mutableStateOf(session != null) }
+                var isOfflineWaiting by remember { mutableStateOf(false) }
                 var syncError by remember { mutableStateOf<String?>(null) }
                 var lastSyncedLabel by remember { mutableStateOf("Synced") }
                 var timer by remember { mutableStateOf(TimerPersistence.decode(authManager.loadTimerStateJson())) }
@@ -215,60 +226,109 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                fun isTransientNetworkMessage(msg: String?): Boolean {
+                    val m = (msg ?: "").lowercase()
+                    return m.contains("unable to resolve host") ||
+                        m.contains("no address associated") ||
+                        m.contains("unknownhost") ||
+                        m.contains("failed to connect") ||
+                        m.contains("timeout") ||
+                        m.contains("timed out") ||
+                        m.contains("network") ||
+                        m.contains("offline") ||
+                        m.contains("connection reset") ||
+                        m.contains("software caused connection") ||
+                        m.contains("unexpected end of stream")
+                }
+
                 suspend fun syncAllFromCloud(currentSession: PairedSession, verifyHash: Boolean = true) {
                     isSyncing = true
-                    val tokenRes = authManager.getValidIdToken(currentSession)
-                    val idToken = tokenRes.getOrElse { err ->
+                    syncError = null
+
+                    val retryDelaysMs = longArrayOf(0L, 1_100L, 2_000L)
+                    for (attempt in retryDelaysMs.indices) {
+                        if (retryDelaysMs[attempt] > 0L) {
+                            delay(retryDelaysMs[attempt])
+                        }
+
+                        val tokenRes = authManager.getValidIdToken(currentSession)
+                        val idToken = tokenRes.getOrElse { err ->
+                            val msg = err.message
+                            if (isTransientNetworkMessage(msg)) {
+                                isOfflineWaiting = true
+                                continue
+                            }
+                            isSyncing = false
+                            isOfflineWaiting = false
+                            syncError = "Authentication refresh failed. Re-pair if this persists."
+                            return
+                        }
+
+                        if (verifyHash) {
+                            when (val hashCheck = authManager.verifyRemoteHash(currentSession, idToken)) {
+                                is HashVerifyResult.Revoked -> {
+                                    isSyncing = false
+                                    isOfflineWaiting = false
+                                    authManager.clearSession()
+                                    session = null
+                                    flow = null
+                                    sessions = emptyList()
+                                    pairingError = hashCheck.reason
+                                    return
+                                }
+                                is HashVerifyResult.TransientError -> {
+                                    isOfflineWaiting = true
+                                    continue
+                                }
+                                HashVerifyResult.Valid -> Unit
+                            }
+                        }
+
+                        val flowRes = repository.fetchOrCreateOneHourFlow(currentSession, idToken)
+                        val sessRes = repository.fetchOneHourSessions(currentSession, idToken)
+                        val liveTimerRes = repository.fetchLiveTimer(currentSession, idToken)
+
+                        val flowErr = flowRes.exceptionOrNull()
+                        val sessErr = sessRes.exceptionOrNull()
+                        val timerErr = liveTimerRes.exceptionOrNull()
+
+                        if (flowRes.isFailure && isTransientNetworkMessage(flowErr?.message)) {
+                            isOfflineWaiting = true
+                            continue
+                        }
+
+                        flowRes.onSuccess { fetched -> flow = fetched }
+                        sessRes.onSuccess { fetchedList -> sessions = fetchedList }
+                        liveTimerRes.onSuccess { remoteTimer ->
+                            if (remoteTimer != null) {
+                                applyRemoteLiveTimerIfNewer(remoteTimer)
+                            } else if (timer.active || timer.running || timer.pausedTasks.isNotEmpty()) {
+                                repository.pushLiveTimer(currentSession, idToken, clientId, timer)
+                                    .onSuccess { ut ->
+                                        if (ut.isNotBlank()) authManager.setLastRemoteTimerUpdateTime(ut)
+                                    }
+                            }
+                        }
+
+                        val nonTransientErr = listOfNotNull(flowErr, sessErr, timerErr)
+                            .firstOrNull { !isTransientNetworkMessage(it.message) }
+
+                        if (nonTransientErr != null && flowRes.isFailure) {
+                            syncError = nonTransientErr.message ?: "Sync could not complete"
+                            isOfflineWaiting = false
+                        } else {
+                            syncError = null
+                            isOfflineWaiting = false
+                            lastSyncedLabel = "Synced"
+                        }
                         isSyncing = false
-                        syncError = "Offline or token issue: ${err.message ?: "check internet"}"
                         return
                     }
 
-                    if (verifyHash) {
-                        when (val hashCheck = authManager.verifyRemoteHash(currentSession, idToken)) {
-                            is HashVerifyResult.Revoked -> {
-                                isSyncing = false
-                                authManager.clearSession()
-                                session = null
-                                flow = null
-                                sessions = emptyList()
-                                pairingError = hashCheck.reason
-                                return
-                            }
-                            is HashVerifyResult.TransientError -> {
-                                isSyncing = false
-                                syncError = "Sync delayed: ${hashCheck.message}"
-                                return
-                            }
-                            HashVerifyResult.Valid -> Unit
-                        }
-                    }
-
-                    val flowRes = repository.fetchOrCreateOneHourFlow(currentSession, idToken)
-                    val sessRes = repository.fetchOneHourSessions(currentSession, idToken)
-                    val liveTimerRes = repository.fetchLiveTimer(currentSession, idToken)
-
-                    flowRes.onSuccess { fetched -> flow = fetched }
-                    sessRes.onSuccess { fetchedList -> sessions = fetchedList }
-                    liveTimerRes.onSuccess { remoteTimer ->
-                        if (remoteTimer != null) {
-                            applyRemoteLiveTimerIfNewer(remoteTimer)
-                        } else if (timer.active || timer.running || timer.pausedTasks.isNotEmpty()) {
-                            repository.pushLiveTimer(currentSession, idToken, clientId, timer)
-                                .onSuccess { ut ->
-                                    if (ut.isNotBlank()) authManager.setLastRemoteTimerUpdateTime(ut)
-                                }
-                        }
-                    }
-
-                    val failure = flowRes.exceptionOrNull() ?: sessRes.exceptionOrNull()
-                    if (failure != null) {
-                        syncError = failure.message ?: "Sync failed"
-                    } else {
-                        syncError = null
-                        lastSyncedLabel = "Synced"
-                    }
+                    // All wake retries hit transient DNS/offline — stay calm in Connecting state without scary raw error
                     isSyncing = false
+                    isOfflineWaiting = true
+                    syncError = null
                 }
 
                 suspend fun pushFlowToCloud(updated: OneHourFlow) {
@@ -478,6 +538,7 @@ class MainActivity : ComponentActivity() {
                         sessions = sessions,
                         timer = timer,
                         isSyncing = isSyncing,
+                        isOfflineWaiting = isOfflineWaiting,
                         syncError = syncError,
                         lastSyncedLabel = lastSyncedLabel,
                         appVersionLabel = versionLabel,
