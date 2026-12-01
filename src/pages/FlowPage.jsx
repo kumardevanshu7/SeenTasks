@@ -261,6 +261,7 @@ export default function FlowPage() {
   const batchUpdateFlowStepsMandatory = useTaskStore((s) => s.batchUpdateFlowStepsMandatory);
   const soundEnabled = useTaskStore((s) => s.soundEnabled);
   const focusTimer = useTaskStore((s) => s.focusTimer);
+  const pausedTaskTimers = useTaskStore((s) => s.pausedTaskTimers) || {};
   const setFocusTimer = useTaskStore((s) => s.setFocusTimer);
 
   const [editing, setEditing] = useState(false);
@@ -632,17 +633,19 @@ export default function FlowPage() {
       return;
     }
 
+    const saved = pausedTaskTimers?.[step.id];
+    const hasSaved = Boolean(saved && Number(saved.secondsLeft) > 0);
     setFocusTimer({
       active: true,
       taskId: step.id,
       taskTitle: step.title,
       flowId: flow.id,
-      secondsLeft: 60 * 60,
-      durationSeconds: 60 * 60,
-      mode: "oneHour",
+      secondsLeft: hasSaved ? Number(saved.secondsLeft) : 60 * 60,
+      durationSeconds: hasSaved && Number(saved.durationSeconds) > 0 ? Number(saved.durationSeconds) : 60 * 60,
+      mode: saved?.mode || "oneHour",
       running: true,
       sessionId: null,
-      extendedMinutes: 0,
+      extendedMinutes: saved?.extendedMinutes || 0,
       autoCompleted: false,
     });
     if (soundEnabled) playTickSound();
@@ -777,14 +780,22 @@ export default function FlowPage() {
     const stepInk = flowColorInk(catObj?.color || flow.color);
 
     const isStepTimer = focusTimer?.taskId === step.id && focusTimer?.flowId === flow.id;
+    const savedStepTimer = !isStepTimer ? pausedTaskTimers?.[step.id] : null;
+    const hasSavedTimer = Boolean(savedStepTimer && Number(savedStepTimer.secondsLeft) > 0);
+    const stepDuration = isStepTimer
+      ? (Number(focusTimer?.durationSeconds) || 3600)
+      : (Number(savedStepTimer?.durationSeconds) || 3600);
     const isTimerRunning = isStepTimer && Boolean(focusTimer?.running);
-    const isTimerActive = isStepTimer && Boolean(focusTimer?.active || focusTimer?.running || (focusTimer?.secondsLeft < 3600));
+    const isTimerActive = Boolean(
+      (isStepTimer && (focusTimer?.active || focusTimer?.running || focusTimer?.secondsLeft < stepDuration)) ||
+      hasSavedTimer
+    );
     let timerTimeStr = "1h";
-    if (isStepTimer) {
-      let sec = focusTimer.secondsLeft ?? 3600;
-      if (focusTimer.running && focusTimer.targetEndTime) {
-        sec = Math.max(0, Math.ceil((focusTimer.targetEndTime - Date.now()) / 1000));
-      }
+    if (isStepTimer || hasSavedTimer) {
+      const sec = Math.max(
+        0,
+        Number(isStepTimer ? (focusTimer.secondsLeft ?? stepDuration) : savedStepTimer.secondsLeft)
+      );
       const m = Math.floor(sec / 60);
       const s = sec % 60;
       timerTimeStr = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
@@ -828,7 +839,19 @@ export default function FlowPage() {
                     if (soundEnabled) playTickSound();
                     triggerConfetti();
                     if (focusTimer?.taskId === step.id) {
-                      setFocusTimer((prev) => ({ ...prev, running: false, active: false }));
+                      setFocusTimer({
+                        abortedTaskId: step.id,
+                        running: false,
+                        active: false,
+                        taskId: null,
+                        flowId: null,
+                        taskTitle: "",
+                        mode: "focus",
+                        secondsLeft: 1500,
+                        durationSeconds: 1500,
+                        targetEndTime: null,
+                        autoCompleted: false,
+                      });
                     }
                   }
                 }

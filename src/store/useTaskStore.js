@@ -275,6 +275,7 @@ export const useTaskStore = create(
       streakShields: { month: "", remaining: 2, usedDates: [] },
       customRewards: {}, // { [achievementId]: string }
       focusTimer: makeIdleFocusTimer(),
+      pausedTaskTimers: {}, // { [taskId]: { secondsLeft, durationSeconds, mode, taskTitle, flowId, extendedMinutes } }
       focusHistory: [],
       googleTasksConnected: false,
       googleTasksToken: null,
@@ -352,19 +353,66 @@ export const useTaskStore = create(
               ? updater(prev)
               : { ...prev, ...updater };
 
+          const nextPaused = { ...(s.pausedTaskTimers || {}) };
+          const prevDuration = Number(prev.durationSeconds) > 0
+            ? Number(prev.durationSeconds)
+            : (prev.mode === "oneHour" ? 3600 : prev.mode === "shortBreak" ? 300 : prev.mode === "longBreak" ? 900 : 1500);
+
+          const prevRemaining = prev.running && prev.targetEndTime
+            ? Math.max(0, Math.ceil((prev.targetEndTime - Date.now()) / 1000))
+            : (typeof prev.secondsLeft === "number" ? prev.secondsLeft : prevDuration);
+
+          // If switching away from an in-progress task, preserve its remaining time (unless explicitly aborted)
+          if (next.abortedTaskId) {
+            delete nextPaused[next.abortedTaskId];
+            delete next.abortedTaskId;
+          } else if (prev.taskId && next.taskId !== prev.taskId) {
+            if (prevRemaining > 0 && (prevRemaining < prevDuration || prevDuration !== 3600)) {
+              nextPaused[prev.taskId] = {
+                secondsLeft: prevRemaining,
+                durationSeconds: prevDuration,
+                mode: prev.mode || "oneHour",
+                taskTitle: prev.taskTitle || "",
+                flowId: prev.flowId || null,
+                extendedMinutes: prev.extendedMinutes || 0,
+              };
+            }
+          }
+
+          const nextDuration = Number(next.durationSeconds) > 0
+            ? Number(next.durationSeconds)
+            : (next.mode === "oneHour" ? 3600 : next.mode === "shortBreak" ? 300 : next.mode === "longBreak" ? 900 : 1500);
+
           if (next.running) {
             const taskChanged = next.taskId !== prev.taskId;
             const modeChanged = next.mode !== prev.mode;
             const justStarted = !prev.running && next.running;
             if (!next.targetEndTime || justStarted || taskChanged || modeChanged) {
-              const sec = typeof next.secondsLeft === "number" ? next.secondsLeft : 1500;
+              const sec = typeof next.secondsLeft === "number" ? next.secondsLeft : nextDuration;
               next.targetEndTime = Date.now() + sec * 1000;
             }
           } else {
             next.targetEndTime = null;
           }
 
-          return { focusTimer: next };
+          // Keep paused map accurate for the current task
+          if (next.taskId) {
+            const nextLeft = typeof next.secondsLeft === "number" ? next.secondsLeft : nextDuration;
+            if (nextLeft <= 0 || (!next.running && nextLeft >= nextDuration && nextDuration === 3600 && !next.active)) {
+              delete nextPaused[next.taskId];
+            } else if (!next.running && nextLeft > 0 && (nextLeft < nextDuration || nextDuration !== 3600)) {
+              nextPaused[next.taskId] = {
+                secondsLeft: nextLeft,
+                durationSeconds: nextDuration,
+                mode: next.mode || "oneHour",
+                taskTitle: next.taskTitle || "",
+                flowId: next.flowId || null,
+                extendedMinutes: next.extendedMinutes || 0,
+              };
+            }
+          }
+
+          return { focusTimer: next, pausedTaskTimers: nextPaused };
         }),
 
       recordFocusSession: (entry) => {
@@ -511,6 +559,7 @@ export const useTaskStore = create(
           assignedToMe: [],
           focusHistory: [],
           focusTimer: makeIdleFocusTimer(),
+          pausedTaskTimers: {},
         });
       },
 
@@ -1054,18 +1103,25 @@ export const useTaskStore = create(
       clearToday1HrSteps: (flowId) => {
         if (!flowId) return;
         let next = null;
-        set((s) => ({
-          followFlows: (s.followFlows || []).map((f) => {
-            if (f.id !== flowId) return f;
-            const bank = new Set(Array.isArray(f.taskBank) ? f.taskBank : []);
-            (f.steps || []).forEach((st) => {
-              const title = typeof st === "string" ? st : st?.title;
-              if (title && title.trim()) bank.add(title.trim());
-            });
-            next = { ...f, steps: [], taskBank: Array.from(bank) };
-            return next;
-          }),
-        }));
+        set((s) => {
+          const nextPaused = { ...(s.pausedTaskTimers || {}) };
+          Object.keys(nextPaused).forEach((tid) => {
+            if (nextPaused[tid]?.flowId === flowId) delete nextPaused[tid];
+          });
+          return {
+            pausedTaskTimers: nextPaused,
+            followFlows: (s.followFlows || []).map((f) => {
+              if (f.id !== flowId) return f;
+              const bank = new Set(Array.isArray(f.taskBank) ? f.taskBank : []);
+              (f.steps || []).forEach((st) => {
+                const title = typeof st === "string" ? st : st?.title;
+                if (title && title.trim()) bank.add(title.trim());
+              });
+              next = { ...f, steps: [], taskBank: Array.from(bank) };
+              return next;
+            }),
+          };
+        });
         if (next) syncFlowUpsert(next);
       },
 
@@ -1274,9 +1330,15 @@ export const useTaskStore = create(
             { freshStartUnlocked: Boolean(get().freshStartUnlocked) }
           );
           next = all.find((f) => f.id === next.id) || next;
-          set((s) => ({
-            followFlows: (s.followFlows || []).map((f) => all.find((x) => x.id === f.id) || f),
-          }));
+          const completedNow = Boolean((next.steps || []).find((st) => st.id === stepId)?.done);
+          set((s) => {
+            const nextPaused = { ...(s.pausedTaskTimers || {}) };
+            if (completedNow) delete nextPaused[stepId];
+            return {
+              pausedTaskTimers: nextPaused,
+              followFlows: (s.followFlows || []).map((f) => all.find((x) => x.id === f.id) || f),
+            };
+          });
           syncFlowUpsert(next);
           all.forEach((f) => {
             if (f.id !== next.id && f.repeat === "daily") syncFlowUpsert(f);
@@ -1287,16 +1349,21 @@ export const useTaskStore = create(
       deleteFlowStep: (flowId, stepId) => {
         if (!flowId || !stepId) return;
         let next = null;
-        set((s) => ({
-          followFlows: (s.followFlows || []).map((f) => {
-            if (f.id !== flowId) return f;
-            next = {
-              ...f,
-              steps: (f.steps || []).filter((st) => st.id !== stepId),
-            };
-            return next;
-          }),
-        }));
+        set((s) => {
+          const nextPaused = { ...(s.pausedTaskTimers || {}) };
+          delete nextPaused[stepId];
+          return {
+            pausedTaskTimers: nextPaused,
+            followFlows: (s.followFlows || []).map((f) => {
+              if (f.id !== flowId) return f;
+              next = {
+                ...f,
+                steps: (f.steps || []).filter((st) => st.id !== stepId),
+              };
+              return next;
+            }),
+          };
+        });
         if (next) syncFlowUpsert(next);
       },
 
@@ -1468,6 +1535,7 @@ export const useTaskStore = create(
           deletedGoogleTaskIds: [],
           focusHistory: [],
           focusTimer: makeIdleFocusTimer(),
+          pausedTaskTimers: {},
           dataClearedAt: clearedAt,
           freshStartUnlocked: true,
         };
@@ -1827,6 +1895,7 @@ export const useTaskStore = create(
         // ── Focus timer running state (transient, not in Firestore) ───────────
         // Only keep it if it was actively running so user doesn't lose a timer on refresh
         focusTimer: state.focusTimer,
+        pausedTaskTimers: state.pausedTaskTimers || {},
 
         // NOTE: tasks, quickTasks, quickWorkspaces, quickLabels, followFlows,
         //       focusHistory — all come from Firestore listeners.
@@ -1885,6 +1954,7 @@ export const useTaskStore = create(
           dataClearedAt: effectiveDataClearedAt,
           freshStartUnlocked: Boolean(safe.freshStartUnlocked || effectiveDataClearedAt > BASELINE_CLEARED_AT),
           focusTimer: restoredFocusTimer,
+          pausedTaskTimers: safe.pausedTaskTimers && typeof safe.pausedTaskTimers === "object" ? safe.pausedTaskTimers : {},
           // Always start with empty arrays — Firestore listeners will populate them
           tasks: [],
           quickTasks: [],

@@ -454,9 +454,15 @@ export default function FocusTimerModal({ open, onClose }) {
   function handleAbort() {
     setAmbientOn(false);
     setFocusTimer({
+      abortedTaskId: focusTimer.taskId || null,
       active: false,
       running: false,
-      secondsLeft: totalSeconds,
+      taskId: null,
+      flowId: null,
+      taskTitle: "",
+      mode: "focus",
+      secondsLeft: 1500,
+      durationSeconds: 1500,
       targetEndTime: null,
       autoCompleted: false,
     });
