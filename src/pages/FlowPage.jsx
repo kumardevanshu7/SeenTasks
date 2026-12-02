@@ -298,9 +298,35 @@ export default function FlowPage() {
   const flowList = useMemo(() => pruneDuplicate1HrFlows(followFlows || []), [followFlows]);
 
   useEffect(() => {
-    rollEverydayFlows();
-    const id = window.setInterval(() => rollEverydayFlows(), 30_000);
-    return () => window.clearInterval(id);
+    let midnightTimer = null;
+    const syncMidnightAndRoll = () => {
+      const fresh = todayKey();
+      setSelectedDate((prev) => (prev < fresh ? fresh : prev));
+      rollEverydayFlows();
+    };
+    const scheduleNextMidnight = () => {
+      const now = new Date();
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+      const waitMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
+      midnightTimer = window.setTimeout(() => {
+        syncMidnightAndRoll();
+        scheduleNextMidnight();
+      }, waitMs);
+    };
+    syncMidnightAndRoll();
+    scheduleNextMidnight();
+    const id = window.setInterval(syncMidnightAndRoll, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncMidnightAndRoll();
+    };
+    window.addEventListener("focus", syncMidnightAndRoll);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      if (midnightTimer) window.clearTimeout(midnightTimer);
+      window.removeEventListener("focus", syncMidnightAndRoll);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [rollEverydayFlows]);
 
   useEffect(() => {
@@ -1007,6 +1033,12 @@ export default function FlowPage() {
                 )
               ) : step.done ? (
                 "Done"
+              ) : isStep1Hr && isTimerRunning ? (
+                focusTimer?.extendedMinutes > 0
+                  ? `Extended mode · +${focusTimer.extendedMinutes}m`
+                  : "Running"
+              ) : isStep1Hr && isTimerActive ? (
+                `Paused · ${timerTimeStr}`
               ) : locked ? (
                 "Locked"
               ) : anyOrder ? (

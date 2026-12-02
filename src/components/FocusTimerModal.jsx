@@ -228,21 +228,46 @@ export default function FocusTimerModal({ open, onClose }) {
     (nextMins, playClick = false) => {
       const clamped = Math.max(MIN_DIAL_MINS, Math.min(MAX_DIAL_MINS, Math.round(nextMins)));
       const nextSecs = clamped * 60;
-      setHasExtended(false);
-      setShowMotivation(false);
-      setFocusTimer((prev) => ({
-        ...prev,
-        durationSeconds: nextSecs,
-        secondsLeft: nextSecs,
-        running: false,
-        targetEndTime: null,
-        autoCompleted: false,
-      }));
+      const cur = useTaskStore.getState().focusTimer || {};
+      const isExtensionEligible = Boolean(
+        cur.autoCompleted ||
+        (cur.sessionId && cur.secondsLeft <= 0) ||
+        (!hasExtended && cur.extendedMinutes > 0 && cur.sessionId)
+      );
+
+      if (isExtensionEligible) {
+        if (hasExtended) {
+          setShowMotivation(true);
+          return;
+        }
+        setShowMotivation(false);
+        setFocusTimer((prev) => ({
+          ...prev,
+          active: true,
+          extendedMinutes: clamped,
+          secondsLeft: nextSecs,
+          running: false,
+          targetEndTime: null,
+          autoCompleted: false,
+        }));
+      } else {
+        setHasExtended(false);
+        setShowMotivation(false);
+        setFocusTimer((prev) => ({
+          ...prev,
+          durationSeconds: nextSecs,
+          secondsLeft: nextSecs,
+          extendedMinutes: 0,
+          running: false,
+          targetEndTime: null,
+          autoCompleted: false,
+        }));
+      }
       if (playClick && soundEnabled) {
         playDialTickSound();
       }
     },
-    [setFocusTimer, soundEnabled]
+    [hasExtended, setFocusTimer, soundEnabled]
   );
 
   function switchMode(modeId) {
@@ -253,6 +278,8 @@ export default function FocusTimerModal({ open, onClose }) {
       mode: modeId,
       durationSeconds: target.seconds,
       secondsLeft: target.seconds,
+      extendedMinutes: 0,
+      sessionId: null,
       running: false,
       targetEndTime: null,
       autoCompleted: false,
@@ -266,9 +293,31 @@ export default function FocusTimerModal({ open, onClose }) {
       setFocusTimer({
         secondsLeft: totalSeconds,
         durationSeconds: totalSeconds,
+        extendedMinutes: 0,
+        sessionId: null,
         running: true,
         autoCompleted: false,
       });
+      return;
+    }
+    if (!focusTimer.running && !hasExtended && focusTimer.extendedMinutes > 0 && focusTimer.sessionId) {
+      const state = useTaskStore.getState();
+      const existing = (state.focusHistory || []).find((x) => x.id === focusTimer.sessionId);
+      const durMin = existing?.durationMinutes || Math.max(1, Math.round((focusTimer.durationSeconds || 3600) / 60));
+      setHasExtended(true);
+      setShowMotivation(false);
+      state.recordFocusSession({
+        id: focusTimer.sessionId,
+        taskId: focusTimer.taskId || null,
+        taskTitle: focusTimer.taskTitle || "1 Hr Deep Work",
+        flowId: focusTimer.flowId || null,
+        mode: focusTimer.mode || "oneHour",
+        durationMinutes: durMin,
+        extendedMinutes: focusTimer.extendedMinutes,
+        completedAt: existing?.completedAt || new Date().toISOString(),
+        dateKey: existing?.dateKey || todayKey(),
+      });
+      setFocusTimer((prev) => ({ ...prev, running: true, autoCompleted: true }));
       return;
     }
     if (!focusTimer.running && focusTimer.secondsLeft === totalSeconds) {
@@ -766,7 +815,11 @@ export default function FocusTimerModal({ open, onClose }) {
                     <Minus size={11} />
                   </button>
                   <span className="focus-status-tag">
-                    {isLapTwo ? `1h + ${activeDisplayMins - 60}m` : `${totalMinutes}m dial`}
+                    {!hasExtended && focusTimer.extendedMinutes > 0 && focusTimer.sessionId
+                      ? `Ext +${focusTimer.extendedMinutes}m ready`
+                      : isLapTwo
+                        ? `1h + ${activeDisplayMins - 60}m`
+                        : `${totalMinutes}m dial`}
                   </span>
                   <button
                     type="button"

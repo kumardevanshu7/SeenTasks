@@ -54,6 +54,7 @@ export default function Sep1HrPage() {
   const followFlows = useTaskStore((s) => s.followFlows);
   const focusHistory = useTaskStore((s) => s.focusHistory);
   const focusTimer = useTaskStore((s) => s.focusTimer);
+  const pausedTaskTimers = useTaskStore((s) => s.pausedTaskTimers) || {};
 
   const [configState, setConfigState] = useState({ uid: null, data: null });
   const [pairing, setPairing] = useState(null);
@@ -495,6 +496,16 @@ export default function Sep1HrPage() {
               <ul className="sep1hr-task-list">
                 {oneHourSteps.slice(0, 8).map((step) => {
                   const shiftedBadge = formatCarriedFromLabel(step, today);
+                  const isLiveStep = focusTimer?.taskId === step.id;
+                  const pausedEntry = pausedTaskTimers?.[step.id];
+                  const pausedSec = isLiveStep && !focusTimer?.running && focusTimer?.secondsLeft > 0
+                    ? focusTimer.secondsLeft
+                    : Number(pausedEntry?.secondsLeft) > 0
+                      ? Number(pausedEntry.secondsLeft)
+                      : 0;
+                  const pausedStr = pausedSec > 0
+                    ? `${String(Math.floor(pausedSec / 60)).padStart(2, "0")}:${String(pausedSec % 60).padStart(2, "0")}`
+                    : "";
                   return (
                     <li key={step.id} className={step.done ? "is-done" : ""}>
                       <span className="sep1hr-task-dot" aria-hidden="true" />
@@ -502,7 +513,15 @@ export default function Sep1HrPage() {
                       {shiftedBadge ? (
                         <span className="sep1hr-shifted-badge">{shiftedBadge}</span>
                       ) : null}
-                      <em>{step.done ? "Done" : "Open"}</em>
+                      <em>
+                        {step.done
+                          ? "Done"
+                          : isLiveStep && focusTimer?.running
+                            ? "Running"
+                            : pausedStr
+                              ? `Paused · ${pausedStr}`
+                              : "Open"}
+                      </em>
                     </li>
                   );
                 })}
