@@ -1,7 +1,7 @@
 {
-  "versionCode": 14,
-  "versionName": "1.5.4",
+  "versionCode": 15,
+  "versionName": "1.6.0",
   "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
-  "notes": "Unmistakable Shifted Yesterday banner, badge, createdAt date tracking across Web & Android",
-  "updatedAt": "2026-12-02T07:58:00Z"
+  "notes": "Lock screen & floating overlay finish alerts with Arigato logo + 5 custom completion chimes & Settings",
+  "updatedAt": "2026-12-02T08:48:00Z"
 }

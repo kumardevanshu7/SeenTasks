@@ -1,13 +1,13 @@
 package com.arigatolabs.seen1hr
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -79,6 +80,7 @@ import com.arigatolabs.seen1hr.data.PairedSession
 import com.arigatolabs.seen1hr.data.PausedTaskTimer
 import com.arigatolabs.seen1hr.data.RemoteLiveTimer
 import com.arigatolabs.seen1hr.data.TimerPersistence
+import com.arigatolabs.seen1hr.data.TimerSettingsStore
 import com.arigatolabs.seen1hr.data.TimerUiState
 import com.arigatolabs.seen1hr.ui.AnalyticsScreen
 import com.arigatolabs.seen1hr.ui.FocusMotivationDialog
@@ -88,6 +90,7 @@ import com.arigatolabs.seen1hr.ui.OtaUpdateDialog
 import com.arigatolabs.seen1hr.ui.QrScanScreen
 import com.arigatolabs.seen1hr.ui.Seen1HrTheme
 import com.arigatolabs.seen1hr.ui.SeenColors
+import com.arigatolabs.seen1hr.ui.TimerSettingsDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -156,6 +159,10 @@ class MainActivity : ComponentActivity() {
                 var timerPushJob by remember { mutableStateOf<Job?>(null) }
                 var showMotivationDialog by remember { mutableStateOf(false) }
 
+                val settingsStore = remember { TimerSettingsStore(applicationContext) }
+                var timerSettings by remember { mutableStateOf(settingsStore.load()) }
+                var showSettingsDialog by remember { mutableStateOf(false) }
+
                 fun persistTimerLocal(next: TimerUiState) {
                     timer = next
                     authManager.saveTimerStateJson(TimerPersistence.encode(next))
@@ -217,23 +224,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun playCompletionFeedback() {
-                    try {
-                        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                        RingtoneManager.getRingtone(applicationContext, uri)?.play()
-                    } catch (_: Exception) {
-                    }
-                    try {
-                        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-                        } else {
-                            @Suppress("DEPRECATION")
-                            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                        }
-                        vibrator?.vibrate(
-                            VibrationEffect.createOneShot(450L, VibrationEffect.DEFAULT_AMPLITUDE)
-                        )
-                    } catch (_: Exception) {
-                    }
+                    CompletionToneManager.playSavedCompletion(applicationContext)
                 }
 
                 fun triggerApkInstallOrPermission(info: OtaReleaseInfo, apkFile: File) {
@@ -646,32 +637,70 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Resume lifecycle: silent cloud sync AND resume pending OTA install after permission grant
+                // Resume / Pause lifecycle: foreground flag, pending alarm logs, cloud sync & OTA resume
                 DisposableEffect(lifecycleOwner, session?.uid, session?.hashDigest) {
                     val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            val freshDay = repository.todayDateKey()
-                            if (freshDay != todayKey) {
-                                todayKey = freshDay
-                                flow?.let { cur ->
-                                    val (rolled, changed) = OneHourRepository.rollOverIfNeeded(cur, freshDay)
-                                    if (changed) mutateFlow { rolled }
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> {
+                                TimerAlarmScheduler.isAppInForeground = true
+                                TimerAlarmScheduler.cancelCompletionNotification(applicationContext)
+                                runCatching { stopService(Intent(applicationContext, TimerOverlayService::class.java)) }
+                                timerSettings = settingsStore.load()
+
+                                val diskTimer = TimerPersistence.decode(authManager.loadTimerStateJson())
+                                val pendingLog = TimerAlarmScheduler.consumePendingFirestoreLog(applicationContext)
+                                if (diskTimer != timer || pendingLog != null) {
+                                    timer = diskTimer
+                                    if (pendingLog != null) {
+                                        val (sid, completedIso) = pendingLog
+                                        markTaskStepDoneIfNeeded(diskTimer.taskId, completedIso)
+                                        scope.launch {
+                                            val rec = FocusSessionRecord(
+                                                id = sid,
+                                                taskId = diskTimer.taskId,
+                                                taskTitle = diskTimer.taskTitle,
+                                                flowId = diskTimer.flowId ?: flow?.id,
+                                                mode = "oneHour",
+                                                durationMinutes = diskTimer.durationMinutes,
+                                                extendedMinutes = diskTimer.extendedMinutes,
+                                                totalMinutes = diskTimer.durationMinutes + diskTimer.extendedMinutes,
+                                                completedAt = completedIso,
+                                                dateKey = repository.todayDateKey(),
+                                            )
+                                            saveFocusRecord(rec)
+                                        }
+                                    }
+                                    persistAndPushTimer(diskTimer)
+                                }
+
+                                val freshDay = repository.todayDateKey()
+                                if (freshDay != todayKey) {
+                                    todayKey = freshDay
+                                    flow?.let { cur ->
+                                        val (rolled, changed) = OneHourRepository.rollOverIfNeeded(cur, freshDay)
+                                        if (changed) mutateFlow { rolled }
+                                    }
+                                }
+                                val active = session
+                                if (active != null) {
+                                    scope.launch {
+                                        syncAllFromCloud(active, verifyHash = true, silent = (flow != null))
+                                    }
+                                }
+                                val pending = pendingInstallApk
+                                if (pending != null && otaManager.canInstallPackages(applicationContext)) {
+                                    triggerApkInstallOrPermission(pending.first, pending.second)
                                 }
                             }
-                            val active = session
-                            if (active != null) {
-                                scope.launch {
-                                    syncAllFromCloud(active, verifyHash = true, silent = (flow != null))
-                                }
+                            Lifecycle.Event.ON_PAUSE -> {
+                                TimerAlarmScheduler.isAppInForeground = false
                             }
-                            val pending = pendingInstallApk
-                            if (pending != null && otaManager.canInstallPackages(applicationContext)) {
-                                triggerApkInstallOrPermission(pending.first, pending.second)
-                            }
+                            else -> Unit
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose {
+                        TimerAlarmScheduler.isAppInForeground = false
                         lifecycleOwner.lifecycle.removeObserver(observer)
                     }
                 }
@@ -726,6 +755,45 @@ class MainActivity : ComponentActivity() {
                         endTimeMs = timer.endTimeMs,
                         extendedMinutes = timer.extendedMinutes,
                     )
+                    val endMs = timer.endTimeMs
+                    if (timer.running && endMs != null && endMs > System.currentTimeMillis()) {
+                        TimerAlarmScheduler.scheduleExactCompletion(
+                            context = applicationContext,
+                            endTimeMs = endMs,
+                            taskTitle = timer.taskTitle,
+                            totalMinutes = timer.durationMinutes + timer.extendedMinutes,
+                            hasExtended = timer.hasExtended,
+                        )
+                    } else {
+                        TimerAlarmScheduler.cancelCompletionAlarm(applicationContext)
+                    }
+                }
+
+                val ringtonePickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult(),
+                ) { result ->
+                    if (result.resultCode == Activity.RESULT_OK) {
+                        val data = result.data
+                        val pickedUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                        }
+                        if (pickedUri != null) {
+                            val title = runCatching {
+                                RingtoneManager.getRingtone(applicationContext, pickedUri)?.getTitle(applicationContext)
+                            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Phone Tone"
+                            val next = timerSettings.copy(
+                                selectedToneId = "device_custom",
+                                customToneUri = pickedUri.toString(),
+                                customToneTitle = title,
+                            )
+                            timerSettings = next
+                            settingsStore.save(next)
+                            CompletionToneManager.previewTone(applicationContext, "device_custom", pickedUri.toString())
+                        }
+                    }
                 }
 
                 val currentSession = session
@@ -790,6 +858,7 @@ class MainActivity : ComponentActivity() {
                             appVersionLabel = versionLabel,
                             hasUpdateAvailable = availableUpdate != null,
                             onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
+                            onOpenSettings = { showSettingsDialog = true },
                             onRefreshSync = {
                                 scope.launch { syncAllFromCloud(currentSession, verifyHash = true) }
                             },
@@ -977,6 +1046,8 @@ class MainActivity : ComponentActivity() {
                                         showMotivationDialog = true
                                     },
                                     onTimerStartOrResume = {
+                                        CompletionToneManager.stopAll()
+                                        TimerAlarmScheduler.cancelCompletionNotification(applicationContext)
                                         ensureNotificationPermissionIfNeeded()
                                         val secs = timer.secondsLeft.coerceAtLeast(60)
                                         val startingDialExtension = !timer.hasExtended &&
@@ -1036,6 +1107,8 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     onTimerReset = {
+                                        CompletionToneManager.stopAll()
+                                        TimerAlarmScheduler.cancelCompletionNotification(applicationContext)
                                         val updatedPaused = timer.pausedTasks.toMutableMap()
                                         timer.taskId?.let { updatedPaused.remove(it) }
                                         persistAndPushTimer(
@@ -1057,6 +1130,8 @@ class MainActivity : ComponentActivity() {
                                         if (timer.hasExtended) {
                                             showMotivationDialog = true
                                         } else {
+                                            CompletionToneManager.stopAll()
+                                            TimerAlarmScheduler.cancelCompletionNotification(applicationContext)
                                             ensureNotificationPermissionIfNeeded()
                                             val mins = addMins.coerceIn(1, 60)
                                             val nextSecs = timer.secondsLeft.coerceAtLeast(0) + mins * 60
@@ -1187,6 +1262,31 @@ class MainActivity : ComponentActivity() {
                     FocusMotivationDialog(onDismiss = { showMotivationDialog = false })
                 }
 
+                if (showSettingsDialog) {
+                    TimerSettingsDialog(
+                        state = timerSettings,
+                        onUpdateState = { next ->
+                            timerSettings = next
+                            settingsStore.save(next)
+                        },
+                        onPickDeviceTone = {
+                            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                putExtra(
+                                    RingtoneManager.EXTRA_RINGTONE_TYPE,
+                                    RingtoneManager.TYPE_NOTIFICATION or RingtoneManager.TYPE_ALARM,
+                                )
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose Completion Tune")
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                val curUri = timerSettings.customToneUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, curUri)
+                            }
+                            ringtonePickerLauncher.launch(intent)
+                        },
+                        onDismiss = { showSettingsDialog = false },
+                    )
+                }
+
                 OtaUpdateDialog(
                     state = otaUiState,
                     onDismiss = { otaUiState = OtaUiState.Hidden },
@@ -1211,6 +1311,7 @@ private fun SeenSharedTopBar(
     appVersionLabel: String,
     hasUpdateAvailable: Boolean,
     onCheckUpdate: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRefreshSync: () -> Unit,
     onRequestUnlink: () -> Unit,
 ) {
@@ -1285,6 +1386,13 @@ private fun SeenSharedTopBar(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Settings & Completion Tune",
+                        tint = SeenColors.Ink,
+                    )
+                }
                 IconButton(onClick = onCheckUpdate) {
                     Box {
                         Icon(
