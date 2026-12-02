@@ -9,7 +9,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { addDaysToKey, daysBetween, formatMonthDay, todayKey } from "./date";
+import { addDaysToKey, daysBetween, formatMonthDay, todayKey, toKey } from "./date";
 import {
   calculateStepGrading,
   gradeFromScore,
@@ -352,6 +352,7 @@ export function normalizeFlowStep(data = {}, index = 0) {
     categoryId: data.categoryId || DEFAULT_FLOW_CATEGORY_ID,
     dateKey: isValidDateKey(data.dateKey) ? data.dateKey : null,
     carriedFrom: isValidDateKey(data.carriedFrom) ? data.carriedFrom : null,
+    createdAt: typeof data.createdAt === "string" && data.createdAt ? data.createdAt : null,
     isMandatory: Boolean(data.isMandatory || data.mandatory || data.starred),
   };
 }
@@ -569,18 +570,45 @@ export function activeFlowSteps(flow, day = null) {
   return steps.filter((s) => isFlowStepActiveOnDay(s, d));
 }
 
-/** Friendly label when an unfinished 1-Hr task carried past midnight. */
-export function formatCarriedFromLabel(step, today = null) {
+function createdLocalDateKey(step) {
+  if (!step?.createdAt) return null;
+  const d = new Date(step.createdAt);
+  if (Number.isNaN(d.getTime())) return null;
+  const key = toKey(d);
+  return isValidDateKey(key) ? key : null;
+}
+
+/** Resolve original dateKey if an unfinished 1-Hr task carried past midnight, or null. */
+export function getStepCarriedDate(step, today = null) {
   if (!step || step.done) return null;
   const d = today || todayKey();
-  const carried = isValidDateKey(step.carriedFrom)
-    ? step.carriedFrom
-    : (isValidDateKey(step.dateKey) && step.dateKey < d ? step.dateKey : null);
-  if (!carried || carried >= d) return null;
+  const explicit = isValidDateKey(step.carriedFrom) && step.carriedFrom < d ? step.carriedFrom : null;
+  const staleStepDate = isValidDateKey(step.dateKey) && step.dateKey < d ? step.dateKey : null;
+  const staleCreated = createdLocalDateKey(step);
+  const createdPast = staleCreated && staleCreated < d ? staleCreated : null;
+  return explicit || staleStepDate || createdPast || null;
+}
+
+/** Friendly badge when an unfinished 1-Hr task carried past midnight. */
+export function formatCarriedFromLabel(step, today = null) {
+  const d = today || todayKey();
+  const carried = getStepCarriedDate(step, d);
+  if (!carried) return null;
   const yesterday = addDaysToKey(d, -1);
   if (carried === yesterday) return "Shifted · Yesterday";
   const md = formatMonthDay(carried);
   return `Shifted · ${md.month} ${md.day}`;
+}
+
+/** Detailed short phrase for step subtitle (e.g. "Yesterday (Dec 1)" or "Nov 30"). */
+export function formatCarriedFromSubtext(step, today = null) {
+  const d = today || todayKey();
+  const carried = getStepCarriedDate(step, d);
+  if (!carried) return null;
+  const yesterday = addDaysToKey(d, -1);
+  const md = formatMonthDay(carried);
+  if (carried === yesterday) return `Yesterday (${md.month} ${md.day})`;
+  return `${md.month} ${md.day}`;
 }
 
 export function flowProgress(flow, day = null) {
@@ -862,9 +890,10 @@ export function rollEverydayFlow(flow, today = null) {
   if (is1Hr) {
     const dateChanged = Boolean(dayKey && dayKey < day);
     const hasUntaggedSteps = (flow.steps || []).some((s) => !s.dateKey);
+    const hasPastSteps = (flow.steps || []).some((s) => isValidDateKey(s.dateKey) && s.dateKey < day);
 
-    // If date changed or dayKey is not today or there are untagged steps
-    if (dateChanged || flow.dayKey !== day || hasUntaggedSteps) {
+    // If date changed or dayKey is not today or any steps need rollover
+    if (dateChanged || flow.dayKey !== day || hasUntaggedSteps || hasPastSteps) {
       const taskBank = new Set(Array.isArray(flow.taskBank) ? flow.taskBank : []);
       // Preserve ALL step titles in taskBank suggestions pool
       (flow.steps || []).forEach((s) => {
@@ -890,9 +919,10 @@ export function rollEverydayFlow(flow, today = null) {
       const rolledSteps = (flow.steps || [])
         .filter((s) => s.dateKey === day || !s.dateKey || !s.done)
         .map((s) => {
+          const createdPast = createdLocalDateKey(s);
           const pastDate = isValidDateKey(s.dateKey) && s.dateKey < day
             ? s.dateKey
-            : (dateChanged ? dayKey : null);
+            : (dateChanged ? dayKey : (createdPast && createdPast < day ? createdPast : null));
           const nextCarriedFrom = !s.done && pastDate
             ? (s.carriedFrom || pastDate)
             : (s.carriedFrom || null);
@@ -1034,6 +1064,7 @@ export async function upsertFollowFlow(uid, flow) {
           categoryId: s.categoryId || DEFAULT_FLOW_CATEGORY_ID,
           dateKey: isValidDateKey(s.dateKey) ? s.dateKey : (is1HrWorkFlow(flow) ? todayKey() : null),
           carriedFrom: isValidDateKey(s.carriedFrom) ? s.carriedFrom : null,
+          createdAt: typeof s.createdAt === "string" && s.createdAt ? s.createdAt : null,
           isMandatory: Boolean(s.isMandatory || s.mandatory || s.starred),
         };
       }),

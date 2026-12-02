@@ -1807,6 +1807,7 @@ p, h1, h2, h3, h4 { margin: 0; }
 .sep1hr-shifted-badge {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 10.5px;
@@ -1816,6 +1817,23 @@ p, h1, h2, h3, h4 { margin: 0; }
   border: 1px solid #fde68a;
   line-height: 1.2;
   white-space: nowrap;
+}
+.flow-step-carried-hint {
+  color: #b45309;
+  font-weight: 500;
+}
+.flow-shifted-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  background: #fff8ed;
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+  font-size: 12.5px;
+  color: #9a3412;
+  line-height: 1.4;
 }
 .flow-step-gap-hint {
   display: inline-flex;

@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "1.5.3",
+  "versionCode": 14,
+  "versionName": "1.5.4",
   "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
-  "notes": "Deduplicated Focus Logs & Analytics + collapsible day cards with arrow toggle in Logs",
-  "updatedAt": "2026-12-01T19:53:00Z"
+  "notes": "Unmistakable Shifted Yesterday banner, badge, createdAt date tracking across Web & Android",
+  "updatedAt": "2026-12-02T07:58:00Z"
 }

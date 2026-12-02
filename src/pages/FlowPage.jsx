@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { ArrowDown, ArrowLeft, ArrowUp, Archive, Calendar, Check, CheckCircle2, ChevronDown, Lock, Pause, Pencil, Play, Plus, Repeat, RotateCcw, Sparkles, Star, Timer, Trash2, Trophy, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Archive, Calendar, Check, CheckCircle2, ChevronDown, CornerDownRight, Lock, Pause, Pencil, Play, Plus, Repeat, RotateCcw, Sparkles, Star, Timer, Trash2, Trophy, X } from "lucide-react";
 import OnePasswordGate from "../components/OnePasswordGate";
 import DateStrip from "../components/DateStrip";
 import RepeatCadencePicker from "../components/RepeatCadencePicker";
 import { useTaskStore } from "../store/useTaskStore";
-import { DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, FLOW_COLOR_CATEGORIES, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, formatCarriedFromLabel, get1HrTaskSuggestions, getStepCadenceLabel, getStepCadenceShortBadge, getStepNextActiveDay, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
+import { DEFAULT_FLOW_CATEGORY_ID, FLOW_COLORS, FLOW_COLOR_CATEGORIES, flowCategories, flowColorInk, flowColorValue, flowProgress, flowProgressInCategory, formatCarriedFromLabel, formatCarriedFromSubtext, get1HrTaskSuggestions, getStepCadenceLabel, getStepCadenceShortBadge, getStepNextActiveDay, is1HrWorkFlow, isEverydayActive, isFlowStepActiveOnDay, isFlowStepUnlocked, isStepMandatory, nextFlowCategoryColor, pruneDuplicate1HrFlows, stepCategoryId } from "../lib/flowService";
 import { labelColorInk } from "../lib/quickTaskService";
 import { calculateDayCount, daysBetween, formatFriendly, todayKey, toKey } from "../lib/date";
 import { playTickSound, triggerConfetti } from "../lib/audioConfetti";
@@ -970,8 +970,12 @@ export default function FlowPage() {
                 </span>
               )}
               {is1HrFlow && formatCarriedFromLabel(step, day) && (
-                <span className="flow-step-shifted-badge">
-                  {formatCarriedFromLabel(step, day)}
+                <span
+                  className="flow-step-shifted-badge"
+                  title={`Unfinished task shifted forward from ${formatCarriedFromSubtext(step, day) || "previous day"}`}
+                >
+                  <CornerDownRight size={11} aria-hidden="true" />
+                  <span>{formatCarriedFromLabel(step, day)}</span>
                 </span>
               )}
               {isEveryday && !isArchived && !isViewingToday && (
@@ -1034,11 +1038,33 @@ export default function FlowPage() {
               ) : step.done ? (
                 "Done"
               ) : isStep1Hr && isTimerRunning ? (
-                focusTimer?.extendedMinutes > 0
-                  ? `Extended mode · +${focusTimer.extendedMinutes}m`
-                  : "Running"
+                <>
+                  <span>
+                    {focusTimer?.extendedMinutes > 0
+                      ? `Extended mode · +${focusTimer.extendedMinutes}m`
+                      : "Running"}
+                  </span>
+                  {formatCarriedFromSubtext(step, day) ? (
+                    <span className="flow-step-carried-hint">
+                      {" · Carried from "}
+                      {formatCarriedFromSubtext(step, day)}
+                    </span>
+                  ) : null}
+                </>
               ) : isStep1Hr && isTimerActive ? (
-                `Paused · ${timerTimeStr}`
+                <>
+                  <span>Paused · {timerTimeStr}</span>
+                  {formatCarriedFromSubtext(step, day) ? (
+                    <span className="flow-step-carried-hint">
+                      {" · Carried from "}
+                      {formatCarriedFromSubtext(step, day)}
+                    </span>
+                  ) : null}
+                </>
+              ) : isStep1Hr && formatCarriedFromSubtext(step, day) ? (
+                <span className="flow-step-carried-hint">
+                  Carried from {formatCarriedFromSubtext(step, day)} — finish today
+                </span>
               ) : locked ? (
                 "Locked"
               ) : anyOrder ? (
@@ -1754,6 +1780,23 @@ export default function FlowPage() {
           );
         }
         return null;
+      })()}
+
+      {is1HrFlow && (() => {
+        const shiftedSteps = activeVisibleSteps.filter((s) => !s.done && formatCarriedFromLabel(s, day));
+        if (shiftedSteps.length === 0) return null;
+        const subLabel = formatCarriedFromSubtext(shiftedSteps[0], day);
+        return (
+          <div className="flow-shifted-banner" role="status">
+            <CornerDownRight size={15} aria-hidden="true" />
+            <span>
+              <strong>
+                {shiftedSteps.length} unfinished {shiftedSteps.length === 1 ? "task" : "tasks"} shifted from {subLabel || "previous day"}
+              </strong>
+              {" "}— paused timers &amp; progress preserved
+            </span>
+          </div>
+        );
       })()}
 
       {/* Bulk Date Changer in Edit Mode (Image 1) */}

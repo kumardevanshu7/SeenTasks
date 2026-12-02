@@ -815,6 +815,7 @@ class MainActivity : ComponentActivity() {
                                                 done = false,
                                                 categoryId = catId,
                                                 dateKey = today,
+                                                createdAt = Instant.now().toString(),
                                             )
                                             val updatedBank = (listOf(clean) + f.taskBank)
                                                 .distinctBy { it.lowercase() }

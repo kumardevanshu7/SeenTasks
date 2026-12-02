@@ -321,7 +321,28 @@ fun OneHourDashboardScreen(
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        val carriedStepsCount = activeSteps.count {
+                            OneHourRepository.carriedDateFor(it, todayKey) != null
+                        }
                         Column {
+                            if (carriedStepsCount > 0) {
+                                Surface(
+                                    color = Color(0xFFFFF8ED),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "↳ $carriedStepsCount unfinished ${if (carriedStepsCount == 1) "task" else "tasks"} shifted from yesterday · progress kept",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFF9A3412),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                                HorizontalDivider(
+                                    color = Color(0xFFFDE68A),
+                                    thickness = 0.7.dp,
+                                )
+                            }
                             activeSteps.forEachIndexed { idx, step ->
                                 val isCurrentTask = timer.taskId == step.id
                                 val isRunningHere = isCurrentTask && timer.running
@@ -406,7 +427,7 @@ private fun MinimalTaskRow(
     onDelete: () -> Unit,
 ) {
     val isExtendedActive = isRunningHere && extendedMinutesHere > 0
-    val carriedDate = step.carriedFrom ?: step.dateKey?.takeIf { it < todayKey }
+    val carriedDate = OneHourRepository.carriedDateFor(step, todayKey)
     val shiftedLabel = if (!step.done && carriedDate != null) {
         formatCarriedBadge(carriedDate, todayKey)
     } else {

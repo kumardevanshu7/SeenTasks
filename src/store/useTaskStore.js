@@ -1173,6 +1173,8 @@ export const useTaskStore = create(
           daysOfWeek,
           categoryId: null,
           dateKey: day,
+          carriedFrom: null,
+          createdAt: new Date().toISOString(),
           isMandatory: Boolean(opts.isMandatory || opts.mandatory || opts.starred),
         };
         set((s) => ({

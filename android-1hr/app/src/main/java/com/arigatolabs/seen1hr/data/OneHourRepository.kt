@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 class OneHourRepository(private val httpClient: OkHttpClient) {
@@ -441,6 +442,7 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
                     categoryId = s.optString("categoryId").ifBlank { categories.first().id },
                     dateKey = s.optString("dateKey").takeIf { it.isNotBlank() && it != "null" },
                     carriedFrom = s.optString("carriedFrom").takeIf { it.isNotBlank() && it != "null" },
+                    createdAt = s.optString("createdAt").takeIf { it.isNotBlank() && it != "null" },
                     isMandatory = s.optBoolean("isMandatory", false),
                 )
             )
@@ -484,6 +486,7 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
         "categoryId" to step.categoryId,
         "dateKey" to step.dateKey,
         "carriedFrom" to step.carriedFrom,
+        "createdAt" to step.createdAt,
         "isMandatory" to step.isMandatory,
     )
 
@@ -492,6 +495,22 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
             if (flow.is1HrWork) return true
             val normalized = flow.name.trim().lowercase().replace(Regex("\\s+"), " ")
             return normalized == "1 hr work" || normalized == "1hr work" || normalized == "1 hour work"
+        }
+
+        private fun createdLocalDateKey(step: OneHourStep): String? = try {
+            step.createdAt?.takeIf { it.isNotBlank() }?.let { iso ->
+                Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        fun carriedDateFor(step: OneHourStep, today: String): String? {
+            if (step.done) return null
+            val explicit = step.carriedFrom?.takeIf { it < today }
+            val pastDate = step.dateKey?.takeIf { it < today }
+            val createdPast = createdLocalDateKey(step)?.takeIf { it < today }
+            return explicit ?: pastDate ?: createdPast
         }
 
         fun rollOverIfNeeded(flow: OneHourFlow, today: String): Pair<OneHourFlow, Boolean> {
@@ -516,8 +535,10 @@ class OneHourRepository(private val httpClient: OkHttpClient) {
             val rolledSteps = flow.steps
                 .filter { it.dateKey == today || it.dateKey == null || !it.done }
                 .map { st ->
+                    val createdPast = createdLocalDateKey(st)?.takeIf { it < today }
                     val pastDate = st.dateKey?.takeIf { it < today }
                         ?: prevFlowDay?.takeIf { it < today }
+                        ?: createdPast
                     val isCarried = !st.done && (pastDate != null)
                     val nextCarriedFrom = if (isCarried) {
                         st.carriedFrom ?: pastDate ?: fallbackYesterday
