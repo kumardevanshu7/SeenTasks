@@ -444,6 +444,7 @@ export const useTaskStore = create(
             if (nextLeft <= 0 || (!next.running && nextLeft >= nextDuration && nextDuration === 3600 && !next.active)) {
               delete nextPaused[next.taskId];
             } else if (!next.running && nextLeft > 0 && (nextLeft < nextDuration || nextDuration !== 3600)) {
+              const existingPaused = nextPaused[next.taskId];
               nextPaused[next.taskId] = {
                 secondsLeft: nextLeft,
                 durationSeconds: nextDuration,
@@ -451,6 +452,9 @@ export const useTaskStore = create(
                 taskTitle: next.taskTitle || "",
                 flowId: next.flowId || null,
                 extendedMinutes: next.extendedMinutes || 0,
+                pausedDateKey: existingPaused?.pausedDateKey && !prev.running
+                  ? existingPaused.pausedDateKey
+                  : todayKey(),
               };
             }
           }

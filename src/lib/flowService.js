@@ -579,20 +579,23 @@ function createdLocalDateKey(step) {
 }
 
 /** Resolve original dateKey if an unfinished 1-Hr task carried past midnight, or null. */
-export function getStepCarriedDate(step, today = null) {
+export function getStepCarriedDate(step, today = null, pausedEntry = null) {
   if (!step || step.done) return null;
   const d = today || todayKey();
   const explicit = isValidDateKey(step.carriedFrom) && step.carriedFrom < d ? step.carriedFrom : null;
   const staleStepDate = isValidDateKey(step.dateKey) && step.dateKey < d ? step.dateKey : null;
   const staleCreated = createdLocalDateKey(step);
   const createdPast = staleCreated && staleCreated < d ? staleCreated : null;
-  return explicit || staleStepDate || createdPast || null;
+  const pausedPast = isValidDateKey(pausedEntry?.pausedDateKey) && pausedEntry.pausedDateKey < d
+    ? pausedEntry.pausedDateKey
+    : null;
+  return explicit || staleStepDate || createdPast || pausedPast || null;
 }
 
 /** Friendly badge when an unfinished 1-Hr task carried past midnight. */
-export function formatCarriedFromLabel(step, today = null) {
+export function formatCarriedFromLabel(step, today = null, pausedEntry = null) {
   const d = today || todayKey();
-  const carried = getStepCarriedDate(step, d);
+  const carried = getStepCarriedDate(step, d, pausedEntry);
   if (!carried) return null;
   const yesterday = addDaysToKey(d, -1);
   if (carried === yesterday) return "Shifted · Yesterday";
@@ -601,9 +604,9 @@ export function formatCarriedFromLabel(step, today = null) {
 }
 
 /** Detailed short phrase for step subtitle (e.g. "Yesterday (Dec 1)" or "Nov 30"). */
-export function formatCarriedFromSubtext(step, today = null) {
+export function formatCarriedFromSubtext(step, today = null, pausedEntry = null) {
   const d = today || todayKey();
-  const carried = getStepCarriedDate(step, d);
+  const carried = getStepCarriedDate(step, d, pausedEntry);
   if (!carried) return null;
   const yesterday = addDaysToKey(d, -1);
   const md = formatMonthDay(carried);

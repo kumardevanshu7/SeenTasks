@@ -495,9 +495,9 @@ export default function Sep1HrPage() {
             ) : (
               <ul className="sep1hr-task-list">
                 {oneHourSteps.slice(0, 8).map((step) => {
-                  const shiftedBadge = formatCarriedFromLabel(step, today);
-                  const isLiveStep = focusTimer?.taskId === step.id;
                   const pausedEntry = pausedTaskTimers?.[step.id];
+                  const shiftedBadge = formatCarriedFromLabel(step, today, pausedEntry);
+                  const isLiveStep = focusTimer?.taskId === step.id;
                   const pausedSec = isLiveStep && !focusTimer?.running && focusTimer?.secondsLeft > 0
                     ? focusTimer.secondsLeft
                     : Number(pausedEntry?.secondsLeft) > 0

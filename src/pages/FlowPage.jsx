@@ -969,13 +969,13 @@ export default function FlowPage() {
                   <span>{getStepCadenceShortBadge(step)}</span>
                 </span>
               )}
-              {is1HrFlow && formatCarriedFromLabel(step, day) && (
+              {is1HrFlow && formatCarriedFromLabel(step, day, savedStepTimer) && (
                 <span
                   className="flow-step-shifted-badge"
-                  title={`Unfinished task shifted forward from ${formatCarriedFromSubtext(step, day) || "previous day"}`}
+                  title={`Unfinished task shifted forward from ${formatCarriedFromSubtext(step, day, savedStepTimer) || "previous day"}`}
                 >
                   <CornerDownRight size={11} aria-hidden="true" />
-                  <span>{formatCarriedFromLabel(step, day)}</span>
+                  <span>{formatCarriedFromLabel(step, day, savedStepTimer)}</span>
                 </span>
               )}
               {isEveryday && !isArchived && !isViewingToday && (
@@ -1044,26 +1044,26 @@ export default function FlowPage() {
                       ? `Extended mode · +${focusTimer.extendedMinutes}m`
                       : "Running"}
                   </span>
-                  {formatCarriedFromSubtext(step, day) ? (
+                  {formatCarriedFromSubtext(step, day, savedStepTimer) ? (
                     <span className="flow-step-carried-hint">
                       {" · Carried from "}
-                      {formatCarriedFromSubtext(step, day)}
+                      {formatCarriedFromSubtext(step, day, savedStepTimer)}
                     </span>
                   ) : null}
                 </>
               ) : isStep1Hr && isTimerActive ? (
                 <>
                   <span>Paused · {timerTimeStr}</span>
-                  {formatCarriedFromSubtext(step, day) ? (
+                  {formatCarriedFromSubtext(step, day, savedStepTimer) ? (
                     <span className="flow-step-carried-hint">
                       {" · Carried from "}
-                      {formatCarriedFromSubtext(step, day)}
+                      {formatCarriedFromSubtext(step, day, savedStepTimer)}
                     </span>
                   ) : null}
                 </>
-              ) : isStep1Hr && formatCarriedFromSubtext(step, day) ? (
+              ) : isStep1Hr && formatCarriedFromSubtext(step, day, savedStepTimer) ? (
                 <span className="flow-step-carried-hint">
-                  Carried from {formatCarriedFromSubtext(step, day)} — finish today
+                  Carried from {formatCarriedFromSubtext(step, day, savedStepTimer)} — finish today
                 </span>
               ) : locked ? (
                 "Locked"
@@ -1334,7 +1334,9 @@ export default function FlowPage() {
                   : isViewingToday
                     ? prog.complete
                       ? "All steps done for today — report card lands after midnight."
-                      : `${prog.done} of ${prog.total} today · resets at midnight${anyOrder ? " · tick any step" : ""}.`
+                      : is1HrFlow
+                        ? `${prog.done} of ${prog.total} today · unfinished shift forward at 12:00 AM · tick any step.`
+                        : `${prog.done} of ${prog.total} today · resets at midnight${anyOrder ? " · tick any step" : ""}.`
                     : `Schedule for ${formatFriendly(day)} · ${prog.total} active step${prog.total === 1 ? "" : "s"} scheduled${anyOrder ? " · tick any step" : ""}.`
               : steps.length === 0
                 ? "Add steps below. No dates — just the path."
@@ -1783,9 +1785,11 @@ export default function FlowPage() {
       })()}
 
       {is1HrFlow && (() => {
-        const shiftedSteps = activeVisibleSteps.filter((s) => !s.done && formatCarriedFromLabel(s, day));
+        const shiftedSteps = activeVisibleSteps.filter(
+          (s) => !s.done && formatCarriedFromLabel(s, day, pausedTaskTimers?.[s.id])
+        );
         if (shiftedSteps.length === 0) return null;
-        const subLabel = formatCarriedFromSubtext(shiftedSteps[0], day);
+        const subLabel = formatCarriedFromSubtext(shiftedSteps[0], day, pausedTaskTimers?.[shiftedSteps[0].id]);
         return (
           <div className="flow-shifted-banner" role="status">
             <CornerDownRight size={15} aria-hidden="true" />

@@ -28,6 +28,9 @@ export function normalizePausedTaskTimers(raw) {
       mode: String(item.mode || "oneHour"),
       flowId: item.flowId ? String(item.flowId) : null,
       extendedMinutes: Math.max(0, Math.round(Number(item.extendedMinutes) || 0)),
+      pausedDateKey: typeof item.pausedDateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.pausedDateKey)
+        ? item.pausedDateKey
+        : null,
     };
   });
   return clean;
