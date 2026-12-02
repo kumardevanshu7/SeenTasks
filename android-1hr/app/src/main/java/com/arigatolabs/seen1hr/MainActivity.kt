@@ -943,6 +943,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onStartTaskTimer = { step ->
+                                        CompletionToneManager.stopAll()
+                                        TimerAlarmScheduler.cancelCompletionNotification(applicationContext)
                                         val current = timer
                                         val updatedPaused = current.pausedTasks.toMutableMap()
                                         val prevTaskId = current.taskId
@@ -1162,6 +1164,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onTimerCompleteAndLog = {
+                                        CompletionToneManager.stopAll()
+                                        TimerAlarmScheduler.cancelCompletionNotification(applicationContext)
                                         scope.launch { completeAndLogFocusSession(markStepDone = true) }
                                     },
                                 )

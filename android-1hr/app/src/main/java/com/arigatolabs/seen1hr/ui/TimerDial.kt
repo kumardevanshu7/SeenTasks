@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arigatolabs.seen1hr.CompletionToneManager
 import com.arigatolabs.seen1hr.data.TimerUiState
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -427,13 +428,27 @@ fun TimerDialCard(
                         Text("Finish", fontSize = 13.sp, color = SeenColors.SuccessText, fontWeight = FontWeight.SemiBold)
                     }
                 } else if (isFinished) {
-                    Button(
-                        onClick = onReset,
-                        colors = ButtonDefaults.buttonColors(containerColor = SeenColors.Primary),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-                        shape = RoundedCornerShape(999.dp),
-                    ) {
-                        Text("New 1h Session", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    if (CompletionToneManager.isLoopingRinging) {
+                        Button(
+                            onClick = { CompletionToneManager.stopAll() },
+                            colors = ButtonDefaults.buttonColors(containerColor = SeenColors.SuccessText),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text("Done · Stop Tune", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(onClick = onReset) {
+                            Text("New 1h", fontSize = 13.sp, color = SeenColors.Muted)
+                        }
+                    } else {
+                        Button(
+                            onClick = onReset,
+                            colors = ButtonDefaults.buttonColors(containerColor = SeenColors.Primary),
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text("New 1h Session", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 } else if (isStagedExtension) {
                     Button(

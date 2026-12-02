@@ -159,7 +159,9 @@ class TimerCompleteActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        CompletionToneManager.stopAll()
+        if (isFinishing) {
+            CompletionToneManager.stopAll()
+        }
         super.onDestroy()
     }
 }

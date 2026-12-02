@@ -11,13 +11,16 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.annotation.RawRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.arigatolabs.seen1hr.data.TimerSettingsStore
 
 data class CuratedTuneOption(
     val id: String,
     val title: String,
     val subtitle: String,
-    @RawRes val rawResId: Int,
+    @param:RawRes val rawResId: Int,
 )
 
 object CompletionToneManager {
@@ -32,7 +35,11 @@ object CompletionToneManager {
     private var activePlayer: MediaPlayer? = null
     private var activeRingtone: Ringtone? = null
 
+    var isLoopingRinging by mutableStateOf(false)
+        private set
+
     fun stopAll() {
+        isLoopingRinging = false
         try {
             activePlayer?.stop()
         } catch (_: Exception) {
@@ -82,7 +89,7 @@ object CompletionToneManager {
         if (toneId == "silent") return
 
         if (toneId == "device_custom" && !customUri.isNullOrBlank()) {
-            playRingtoneUri(context, Uri.parse(customUri), isPreview)
+            playUriTone(context, Uri.parse(customUri), isPreview)
             return
         }
 
@@ -98,31 +105,68 @@ object CompletionToneManager {
             )
             mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             afd.close()
-            mp.setOnCompletionListener { player ->
-                try {
-                    player.release()
-                } catch (_: Exception) {
+            mp.isLooping = !isPreview
+            if (isPreview) {
+                mp.setOnCompletionListener { player ->
+                    try {
+                        player.release()
+                    } catch (_: Exception) {
+                    }
+                    if (activePlayer == player) activePlayer = null
                 }
-                if (activePlayer == player) activePlayer = null
             }
             mp.prepare()
             mp.start()
             activePlayer = mp
+            isLoopingRinging = !isPreview
         } catch (_: Exception) {
             val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            if (fallbackUri != null) playRingtoneUri(context, fallbackUri, isPreview)
+            if (fallbackUri != null) playUriTone(context, fallbackUri, isPreview)
         }
     }
 
-    private fun playRingtoneUri(context: Context, uri: Uri, isPreview: Boolean) {
+    private fun playUriTone(context: Context, uri: Uri, isPreview: Boolean) {
+        // Prefer MediaPlayer for universal looping across Android versions
+        try {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(if (isPreview) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                setDataSource(context, uri)
+                isLooping = !isPreview
+                if (isPreview) {
+                    setOnCompletionListener { player ->
+                        try {
+                            player.release()
+                        } catch (_: Exception) {
+                        }
+                        if (activePlayer == player) activePlayer = null
+                    }
+                }
+                prepare()
+                start()
+            }
+            activePlayer = mp
+            isLoopingRinging = !isPreview
+            return
+        } catch (_: Exception) {
+        }
+
         try {
             val rt = RingtoneManager.getRingtone(context, uri) ?: return
             rt.audioAttributes = AudioAttributes.Builder()
                 .setUsage(if (isPreview) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                rt.isLooping = !isPreview
+            }
             rt.play()
             activeRingtone = rt
+            isLoopingRinging = !isPreview
         } catch (_: Exception) {
         }
     }
@@ -136,7 +180,7 @@ object CompletionToneManager {
                 context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             vibrator?.vibrate(
-                VibrationEffect.createWaveform(longArrayOf(0L, 220L, 120L, 320L), -1)
+                VibrationEffect.createWaveform(longArrayOf(0L, 260L, 140L, 340L), -1)
             )
         } catch (_: Exception) {
         }

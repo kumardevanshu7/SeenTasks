@@ -116,11 +116,19 @@ object TimerAlarmScheduler {
     const val EXTRA_TASK_TITLE = "extra_task_title"
     const val EXTRA_TOTAL_MIN = "extra_total_min"
     const val EXTRA_HAS_EXTENDED = "extra_has_extended"
+    const val ACTION_DISMISS_ALARM = "com.arigatolabs.seen1hr.ACTION_DISMISS_ALARM"
 }
 
 class TimerAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == TimerAlarmScheduler.ACTION_DISMISS_ALARM) {
+            CompletionToneManager.stopAll()
+            TimerAlarmScheduler.cancelCompletionNotification(context)
+            runCatching { context.stopService(Intent(context, TimerOverlayService::class.java)) }
+            return
+        }
+
         // If MainActivity is already visible, MainActivity handles completion UI cleanly
         if (TimerAlarmScheduler.isAppInForeground) return
 
@@ -242,6 +250,14 @@ class TimerAlarmReceiver : BroadcastReceiver() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val dismissPending = PendingIntent.getBroadcast(
+            context,
+            4204,
+            Intent(context, TimerAlarmReceiver::class.java).apply {
+                action = TimerAlarmScheduler.ACTION_DISMISS_ALARM
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         val logoBitmap = runCatching {
             BitmapFactory.decodeResource(context.resources, R.drawable.arigato_logo)
@@ -253,6 +269,8 @@ class TimerAlarmReceiver : BroadcastReceiver() {
             .setContentTitle("$taskTitle · Done!")
             .setContentText("${totalMin}m focus session finished")
             .setContentIntent(openMainPending)
+            .setDeleteIntent(dismissPending)
+            .addAction(0, "Done / Stop Tune", dismissPending)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
