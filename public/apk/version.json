@@ -1,10 +1,21 @@
 {
-  "versionCode": 18,
-  "versionName": "1.7.1",
+  "versionCode": 19,
+  "versionName": "1.8.0",
   "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
-  "notes": "Google Sign-In in App Mode & Desktop-to-Phone live timer sync fix",
-  "updatedAt": "2026-12-03T06:18:00Z",
+  "notes": "Offline Alarm System with animated wake companion, lock-screen dismiss/snooze & custom tags",
+  "updatedAt": "2026-12-03T08:56:00Z",
   "releases": [
+    {
+      "versionCode": 19,
+      "versionName": "1.8.0",
+      "updatedAt": "2026-12-03T08:56:00Z",
+      "points": [
+        "New Offline Alarm System category (works 100% locally without internet or Desktop sync)",
+        "Animated companion mascot with full-screen lock-screen celebration, Snooze & Dismiss",
+        "Supports Clock Alarms (weekday repeats, skip-next) + Quick Timer & Timed Reminder loops",
+        "Custom tags, gradual volume fade-in, reboot persistence & 2 new wake-up alarm chimes"
+      ]
+    },
     {
       "versionCode": 18,
       "versionName": "1.7.1",

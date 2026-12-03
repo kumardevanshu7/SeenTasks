@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -87,6 +88,7 @@ import java.util.concurrent.Executors
 private enum class LandingMode {
     SyncDesktop,
     StandaloneApp,
+    OfflineAlarms,
 }
 
 @Composable
@@ -103,6 +105,7 @@ fun QrScanScreen(
     onScannedOrPasted: (String) -> Unit,
     onResumeSyncSession: () -> Unit = {},
     onStartStandaloneApp: (StandaloneProfile) -> Unit = {},
+    onOpenAlarmsOnly: () -> Unit = {},
     onClearError: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -203,14 +206,14 @@ fun QrScanScreen(
             }
         }
 
-        // Two-mode landing choice
+        // Three-category landing choice (Sync · Local App · Offline Alarm)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ModeChoiceCard(
-                title = "Sync with Desktop",
-                subtitle = "QR pair · works offline too",
+                title = "Sync",
+                subtitle = "Desktop QR",
                 icon = Icons.Rounded.Sync,
                 selected = selectedMode == LandingMode.SyncDesktop,
                 onClick = { selectedMode = LandingMode.SyncDesktop },
@@ -218,10 +221,18 @@ fun QrScanScreen(
             )
             ModeChoiceCard(
                 title = "Use as App",
-                subtitle = "Phone only · no sync",
+                subtitle = "Phone only",
                 icon = Icons.Rounded.PhoneAndroid,
                 selected = selectedMode == LandingMode.StandaloneApp,
                 onClick = { selectedMode = LandingMode.StandaloneApp },
+                modifier = Modifier.weight(1f),
+            )
+            ModeChoiceCard(
+                title = "Alarms",
+                subtitle = "No sync",
+                icon = Icons.Rounded.Alarm,
+                selected = selectedMode == LandingMode.OfflineAlarms,
+                onClick = { selectedMode = LandingMode.OfflineAlarms },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -459,7 +470,7 @@ fun QrScanScreen(
                     }
                 }
             }
-        } else {
+        } else if (selectedMode == LandingMode.StandaloneApp) {
             // Mode 2: Standalone Local App Mode (100% offline, isolated on phone)
             Surface(
                 color = SeenColors.SurfaceSoft,
@@ -558,6 +569,54 @@ fun QrScanScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Continue as Local App", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            // Mode 3: Offline Alarms & Wake Reminders (zero internet or sync needed)
+            Surface(
+                color = Color.White,
+                border = BorderStroke(1.dp, SeenColors.Hairline),
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AlarmCompanionMascot(
+                        mood = AlarmMascotMood.Growing,
+                        size = 112.dp,
+                    )
+                    Text(
+                        text = "Offline Alarm System",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        color = SeenColors.Ink,
+                    )
+                    Text(
+                        text = "No internet or Desktop sync needed. Works offline on this phone — wakes locked screens, survives reboots, supports snooze, weekday repeats & quick timers.",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = SeenColors.Body,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(
+                        onClick = onOpenAlarmsOnly,
+                        colors = ButtonDefaults.buttonColors(containerColor = SeenColors.Ink),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Alarm,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(" Open Alarms", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
                 }
             }

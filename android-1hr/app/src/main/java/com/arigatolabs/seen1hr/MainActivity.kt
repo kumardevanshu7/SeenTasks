@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LinkOff
@@ -92,6 +93,7 @@ import com.arigatolabs.seen1hr.data.StandaloneProfile
 import com.arigatolabs.seen1hr.data.TimerPersistence
 import com.arigatolabs.seen1hr.data.TimerSettingsStore
 import com.arigatolabs.seen1hr.data.TimerUiState
+import com.arigatolabs.seen1hr.ui.AlarmsScreen
 import com.arigatolabs.seen1hr.ui.AnalyticsScreen
 import com.arigatolabs.seen1hr.ui.FocusMotivationDialog
 import com.arigatolabs.seen1hr.ui.LogsScreen
@@ -115,6 +117,7 @@ import java.util.UUID
 
 private enum class AppTab(val label: String) {
     Focus("Focus"),
+    Alarms("Alarms"),
     Logs("Logs"),
     Analytics("Analytics"),
 }
@@ -846,8 +849,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Startup OTA check + Just-Updated celebration check
+                // Startup OTA check + Alarm reschedule + Just-Updated celebration check
                 LaunchedEffect(Unit) {
+                    StandaloneAlarmScheduler.rescheduleAll(applicationContext)
                     val prevCode = authManager.getLastLaunchedVersionCode()
                     if (prevCode in 1 until BuildConfig.VERSION_CODE) {
                         otaUiState = OtaUiState.JustUpdated(BuildConfig.VERSION_NAME)
@@ -1005,6 +1009,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var pendingAlarmRingtoneCallback by remember { mutableStateOf<((String, String) -> Unit)?>(null) }
                 val ringtonePickerLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult(),
                 ) { result ->
@@ -1020,15 +1025,25 @@ class MainActivity : ComponentActivity() {
                             val title = runCatching {
                                 RingtoneManager.getRingtone(applicationContext, pickedUri)?.getTitle(applicationContext)
                             }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Phone Tone"
-                            val next = timerSettings.copy(
-                                selectedToneId = "device_custom",
-                                customToneUri = pickedUri.toString(),
-                                customToneTitle = title,
-                            )
-                            timerSettings = next
-                            settingsStore.save(next)
-                            CompletionToneManager.previewTone(applicationContext, "device_custom", pickedUri.toString())
+                            val alarmCb = pendingAlarmRingtoneCallback
+                            if (alarmCb != null) {
+                                pendingAlarmRingtoneCallback = null
+                                alarmCb(pickedUri.toString(), title)
+                            } else {
+                                val next = timerSettings.copy(
+                                    selectedToneId = "device_custom",
+                                    customToneUri = pickedUri.toString(),
+                                    customToneTitle = title,
+                                )
+                                timerSettings = next
+                                settingsStore.save(next)
+                                CompletionToneManager.previewTone(applicationContext, "device_custom", pickedUri.toString())
+                            }
+                        } else {
+                            pendingAlarmRingtoneCallback = null
                         }
+                    } else {
+                        pendingAlarmRingtoneCallback = null
                     }
                 }
 
@@ -1102,6 +1117,21 @@ class MainActivity : ComponentActivity() {
                             offlineStore.setStandaloneMode(true)
                             standaloneProfile = profile
                             isStandaloneActive = true
+                            showLandingChooser = false
+                            switchIntoScope(offlineStore.scopeForStandalone(), standalone = true)
+                        },
+                        onOpenAlarmsOnly = {
+                            val profile = standaloneProfile ?: StandaloneProfile(
+                                displayName = "Offline Alarms",
+                                identifier = "Phone only · no sync",
+                            )
+                            if (standaloneProfile == null) {
+                                offlineStore.saveStandaloneProfile(profile)
+                                standaloneProfile = profile
+                            }
+                            offlineStore.setStandaloneMode(true)
+                            isStandaloneActive = true
+                            activeTab = AppTab.Alarms
                             showLandingChooser = false
                             switchIntoScope(offlineStore.scopeForStandalone(), standalone = true)
                         },
@@ -1480,6 +1510,24 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
 
+                                AppTab.Alarms -> AlarmsScreen(
+                                    onPickAlarmRingtone = { currentUriStr, onPicked ->
+                                        pendingAlarmRingtoneCallback = onPicked
+                                        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                                            putExtra(
+                                                RingtoneManager.EXTRA_RINGTONE_TYPE,
+                                                RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_NOTIFICATION,
+                                            )
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose Alarm Tone")
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                            val curUri = currentUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, curUri)
+                                        }
+                                        ringtonePickerLauncher.launch(intent)
+                                    }
+                                )
+
                                 AppTab.Logs -> LogsScreen(
                                     session = currentSession,
                                     flow = flow,
@@ -1507,6 +1555,19 @@ class MainActivity : ComponentActivity() {
                                 onClick = { activeTab = AppTab.Focus },
                                 icon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
                                 label = { Text("Focus", fontWeight = FontWeight.Medium) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = SeenColors.PrimaryActive,
+                                    selectedTextColor = SeenColors.Ink,
+                                    indicatorColor = Color(0xFFFFE7DB),
+                                    unselectedIconColor = SeenColors.Muted,
+                                    unselectedTextColor = SeenColors.Muted,
+                                ),
+                            )
+                            NavigationBarItem(
+                                selected = activeTab == AppTab.Alarms,
+                                onClick = { activeTab = AppTab.Alarms },
+                                icon = { Icon(Icons.Rounded.Alarm, contentDescription = null) },
+                                label = { Text("Alarms", fontWeight = FontWeight.Medium) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = SeenColors.PrimaryActive,
                                     selectedTextColor = SeenColors.Ink,
