@@ -34,15 +34,41 @@ if (-not $builtApk) { throw "Release APK output not found." }
 Copy-Item $builtApk (Join-Path $repoRoot "apk\seen-1hr.apk") -Force
 Copy-Item $builtApk (Join-Path $repoRoot "public\apk\seen-1hr.apk") -Force
 
-$manifest = @{
+$manifestPathPublic = Join-Path $repoRoot "public\apk\version.json"
+$manifestPathApk = Join-Path $repoRoot "apk\version.json"
+$nowIso = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+$points = @($Notes -split '[\r\n;]+' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($points.Count -eq 0) { $points = @($Notes) }
+
+$existingReleases = @()
+if (Test-Path $manifestPathPublic) {
+  try {
+    $prev = Get-Content $manifestPathPublic -Raw | ConvertFrom-Json
+    if ($prev.releases) {
+      $existingReleases = @($prev.releases | Where-Object { [int]$_.versionCode -ne $newCode })
+    }
+  } catch {}
+}
+
+$newEntry = [ordered]@{
   versionCode = $newCode
   versionName = $VersionName
-  apkUrl      = "https://raw.githubusercontent.com/kumardevanshu7/SeenTasks/main/public/apk/seen-1hr.apk"
-  notes       = $Notes
-  updatedAt   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-} | ConvertTo-Json
+  updatedAt   = $nowIso
+  points      = $points
+}
+$allReleases = @($newEntry) + $existingReleases | Select-Object -First 25
 
-Set-Content -Path (Join-Path $repoRoot "apk\version.json") -Value $manifest
-Set-Content -Path (Join-Path $repoRoot "public\apk\version.json") -Value $manifest
+$manifest = [ordered]@{
+  versionCode = $newCode
+  versionName = $VersionName
+  apkUrl      = "https://seen-tasks.vercel.app/apk/seen-1hr.apk"
+  notes       = $Notes
+  updatedAt   = $nowIso
+  releases    = $allReleases
+} | ConvertTo-Json -Depth 6
+
+Set-Content -Path $manifestPathApk -Value $manifest
+Set-Content -Path $manifestPathPublic -Value $manifest
 
 Write-Host "Built Seen 1hr v$VersionName (code $newCode) -> apk\ & public\apk\. Push to GitHub to deliver OTA."

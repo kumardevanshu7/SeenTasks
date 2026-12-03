@@ -5,6 +5,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
@@ -50,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +76,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.arigatolabs.seen1hr.data.AuthPairingManager
 import com.arigatolabs.seen1hr.data.FocusSessionRecord
 import com.arigatolabs.seen1hr.data.HashVerifyResult
+import com.arigatolabs.seen1hr.data.OfflineFlowMutation
+import com.arigatolabs.seen1hr.data.OfflineStore
 import com.arigatolabs.seen1hr.data.OneHourFlow
 import com.arigatolabs.seen1hr.data.OneHourRepository
 import com.arigatolabs.seen1hr.data.OneHourStep
@@ -79,6 +87,7 @@ import com.arigatolabs.seen1hr.data.OtaUpdateManager
 import com.arigatolabs.seen1hr.data.PairedSession
 import com.arigatolabs.seen1hr.data.PausedTaskTimer
 import com.arigatolabs.seen1hr.data.RemoteLiveTimer
+import com.arigatolabs.seen1hr.data.StandaloneProfile
 import com.arigatolabs.seen1hr.data.TimerPersistence
 import com.arigatolabs.seen1hr.data.TimerSettingsStore
 import com.arigatolabs.seen1hr.data.TimerUiState
@@ -133,23 +142,49 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val lifecycleOwner = LocalLifecycleOwner.current
 
-                var session by remember { mutableStateOf(authManager.loadSession()) }
+                val offlineStore = remember { OfflineStore(applicationContext) }
+                var savedSyncSession by remember { mutableStateOf(authManager.loadSession()) }
+                var isStandaloneActive by remember { mutableStateOf(offlineStore.isStandaloneMode()) }
+                var standaloneProfile by remember { mutableStateOf(offlineStore.loadStandaloneProfile()) }
+                var showLandingChooser by remember { mutableStateOf(false) }
+
+                val session: PairedSession? = if (!isStandaloneActive && !showLandingChooser) savedSyncSession else null
+                val activeScopeKey: String? = when {
+                    isStandaloneActive && !showLandingChooser -> offlineStore.scopeForStandalone()
+                    session != null -> offlineStore.scopeForSync(session.uid)
+                    else -> null
+                }
+
                 var pairingBusy by remember { mutableStateOf(false) }
                 var pairingError by remember { mutableStateOf<String?>(null) }
 
                 var activeTab by remember { mutableStateOf(AppTab.Focus) }
                 var showUnlinkDialog by remember { mutableStateOf(false) }
 
-                var flow by remember { mutableStateOf<OneHourFlow?>(null) }
-                var sessions by remember { mutableStateOf<List<FocusSessionRecord>>(emptyList()) }
-                var isSyncing by remember { mutableStateOf(session != null) }
+                var todayKey by remember { mutableStateOf(repository.todayDateKey()) }
+                var flow by remember {
+                    mutableStateOf(
+                        activeScopeKey?.let { key ->
+                            offlineStore.loadCachedFlow(key)?.let { cached ->
+                                OneHourRepository.rollOverIfNeeded(cached, todayKey).first
+                            } ?: if (isStandaloneActive) OfflineStore.createEmptyFlow(todayKey) else null
+                        }
+                    )
+                }
+                var sessions by remember {
+                    mutableStateOf(activeScopeKey?.let { offlineStore.loadCachedSessions(it) } ?: emptyList())
+                }
+                var pendingOutboxCount by remember {
+                    mutableIntStateOf(activeScopeKey?.let { offlineStore.pendingOutboxCount(it) } ?: 0)
+                }
+                var isSyncing by remember { mutableStateOf(session != null && flow == null) }
                 var isOfflineWaiting by remember { mutableStateOf(false) }
                 var syncError by remember { mutableStateOf<String?>(null) }
                 var lastSyncedLabel by remember { mutableStateOf("Synced") }
-                var todayKey by remember { mutableStateOf(repository.todayDateKey()) }
                 var timer by remember { mutableStateOf(TimerPersistence.decode(authManager.loadTimerStateJson())) }
 
                 val flowWriteMutex = remember { Mutex() }
+                val syncMutex = remember { Mutex() }
                 var flowMutationVersion by remember { mutableLongStateOf(0L) }
                 var lastFlowMutationMs by remember { mutableLongStateOf(0L) }
 
@@ -163,20 +198,35 @@ class MainActivity : ComponentActivity() {
                 var timerSettings by remember { mutableStateOf(settingsStore.load()) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
 
+                fun refreshOutboxCount(scopeKey: String? = activeScopeKey) {
+                    pendingOutboxCount = if (!isStandaloneActive && scopeKey != null) {
+                        offlineStore.pendingOutboxCount(scopeKey)
+                    } else {
+                        0
+                    }
+                }
+
                 fun persistTimerLocal(next: TimerUiState) {
                     timer = next
-                    authManager.saveTimerStateJson(TimerPersistence.encode(next))
+                    val encoded = TimerPersistence.encode(next)
+                    authManager.saveTimerStateJson(encoded)
+                    activeScopeKey?.let { offlineStore.saveScopedTimerJson(it, encoded) }
                 }
 
                 fun persistAndPushTimer(next: TimerUiState, debounceMs: Long = 0L) {
                     persistTimerLocal(next)
                     val activeSession = session ?: return
+                    val scopeKey = offlineStore.scopeForSync(activeSession.uid)
+                    offlineStore.setTimerSyncDirty(scopeKey, true)
+                    refreshOutboxCount(scopeKey)
                     timerPushJob?.cancel()
                     timerPushJob = scope.launch {
                         if (debounceMs > 0L) delay(debounceMs)
                         val idToken = authManager.getValidIdToken(activeSession).getOrNull() ?: return@launch
                         repository.pushLiveTimer(activeSession, idToken, clientId, next)
                             .onSuccess { updateTime ->
+                                offlineStore.setTimerSyncDirty(scopeKey, false)
+                                refreshOutboxCount(scopeKey)
                                 if (updateTime.isNotBlank()) {
                                     authManager.setLastRemoteTimerUpdateTime(updateTime)
                                 }
@@ -312,9 +362,21 @@ class MainActivity : ComponentActivity() {
                         m.contains("unexpected end of stream")
                 }
 
-                suspend fun pushLatestFlowUnderLock() {
+                suspend fun flushPendingSessions(activeSession: PairedSession, idToken: String, scopeKey: String) {
+                    val pending = offlineStore.loadPendingSessions(scopeKey)
+                    for (rec in pending) {
+                        val res = repository.upsertFocusSession(activeSession, idToken, rec)
+                        if (res.isSuccess) {
+                            offlineStore.removePendingSession(scopeKey, rec.id)
+                        }
+                    }
+                    refreshOutboxCount(scopeKey)
+                }
+
+                suspend fun pushLatestFlowUnderLock(hadQueuedBacklog: Boolean = false) {
                     val activeSession = session ?: return
-                    val latestFlow = flow ?: return
+                    val scopeKey = offlineStore.scopeForSync(activeSession.uid)
+                    var targetFlow = flow ?: return
                     val idToken = authManager.getValidIdToken(activeSession).getOrElse { err ->
                         if (isTransientNetworkMessage(err.message)) {
                             isOfflineWaiting = true
@@ -323,8 +385,30 @@ class MainActivity : ComponentActivity() {
                         }
                         return
                     }
-                    repository.saveOneHourStepsAndBank(activeSession, idToken, latestFlow)
+
+                    // When flushing offline backlog, fetch latest cloud flow first so desktop edits are preserved
+                    val pendingOps = offlineStore.loadFlowMutations(scopeKey)
+                    val flushedOpsCount = pendingOps.size
+                    if (hadQueuedBacklog && pendingOps.isNotEmpty()) {
+                        val remoteRes = repository.fetchOrCreateOneHourFlow(activeSession, idToken)
+                        remoteRes.onSuccess { remoteFlow ->
+                            val merged = offlineStore.applyMutationsToFlow(remoteFlow, pendingOps)
+                            val rolled = OneHourRepository.rollOverIfNeeded(merged, repository.todayDateKey()).first
+                            targetFlow = rolled
+                            flow = rolled
+                            offlineStore.saveCachedFlow(scopeKey, rolled)
+                        }.onFailure { err ->
+                            if (isTransientNetworkMessage(err.message)) {
+                                isOfflineWaiting = true
+                                return
+                            }
+                        }
+                    }
+
+                    repository.saveOneHourStepsAndBank(activeSession, idToken, targetFlow)
                         .onSuccess {
+                            offlineStore.consumeFlowMutationsPrefix(scopeKey, flushedOpsCount)
+                            refreshOutboxCount(scopeKey)
                             syncError = null
                             isOfflineWaiting = false
                             lastSyncedLabel = "Synced"
@@ -338,15 +422,28 @@ class MainActivity : ComponentActivity() {
                         }
                 }
 
-                fun mutateFlow(transform: (OneHourFlow) -> OneHourFlow) {
+                fun mutateFlow(
+                    outboxOp: OfflineFlowMutation? = null,
+                    transform: (OneHourFlow) -> OneHourFlow,
+                ) {
                     val current = flow ?: return
                     val updated = transform(current)
                     flow = updated
+                    activeScopeKey?.let { offlineStore.saveCachedFlow(it, updated) }
+                    if (isStandaloneActive || session == null) return
+
+                    val activeSession = session ?: return
+                    val scopeKey = offlineStore.scopeForSync(activeSession.uid)
+                    val hadBacklog = offlineStore.loadFlowMutations(scopeKey).isNotEmpty()
+                    if (outboxOp != null) {
+                        offlineStore.enqueueFlowMutation(scopeKey, outboxOp)
+                        refreshOutboxCount(scopeKey)
+                    }
                     flowMutationVersion += 1L
                     lastFlowMutationMs = System.currentTimeMillis()
                     scope.launch {
                         flowWriteMutex.withLock {
-                            pushLatestFlowUnderLock()
+                            pushLatestFlowUnderLock(hadQueuedBacklog = hadBacklog)
                         }
                     }
                 }
@@ -356,7 +453,11 @@ class MainActivity : ComponentActivity() {
                     verifyHash: Boolean = true,
                     silent: Boolean = false,
                 ) {
-                    if (!silent) {
+                    if (isStandaloneActive || showLandingChooser || session?.uid != currentSession.uid) return
+                    if (!syncMutex.tryLock()) return
+                    try {
+                    val scopeKey = offlineStore.scopeForSync(currentSession.uid)
+                    if (!silent && flow == null) {
                         isSyncing = true
                     }
                     syncError = null
@@ -366,6 +467,7 @@ class MainActivity : ComponentActivity() {
                         if (retryDelaysMs[attempt] > 0L) {
                             delay(retryDelaysMs[attempt])
                         }
+                        if (isStandaloneActive || showLandingChooser || session?.uid != currentSession.uid) return
 
                         val tokenRes = authManager.getValidIdToken(currentSession)
                         val idToken = tokenRes.getOrElse { err ->
@@ -386,7 +488,7 @@ class MainActivity : ComponentActivity() {
                                     isSyncing = false
                                     isOfflineWaiting = false
                                     authManager.clearSession()
-                                    session = null
+                                    savedSyncSession = null
                                     flow = null
                                     sessions = emptyList()
                                     pairingError = hashCheck.reason
@@ -399,6 +501,8 @@ class MainActivity : ComponentActivity() {
                                 HashVerifyResult.Valid -> Unit
                             }
                         }
+
+                        flushPendingSessions(currentSession, idToken, scopeKey)
 
                         val versionBeforeFetch = flowMutationVersion
                         val flowRes = repository.fetchOrCreateOneHourFlow(currentSession, idToken)
@@ -414,28 +518,62 @@ class MainActivity : ComponentActivity() {
                             continue
                         }
 
-                        // Guard against overwriting an optimistic Add / Delete / Toggle with an older in-flight GET
+                        // Merge any offline outbox mutations safely onto remote flow, else apply fresh remote snapshot
                         flowRes.onSuccess { fetched ->
                             val freshDay = repository.todayDateKey()
                             if (freshDay != todayKey) todayKey = freshDay
-                            val (rolled, rolledChanged) = OneHourRepository.rollOverIfNeeded(fetched, freshDay)
-                            val cooldownOver = System.currentTimeMillis() - lastFlowMutationMs >= 2_500L
-                            if (!flowWriteMutex.isLocked && flowMutationVersion == versionBeforeFetch && (flow == null || cooldownOver)) {
-                                flow = rolled
-                                if (rolledChanged) {
+
+                            val pendingOps = offlineStore.loadFlowMutations(scopeKey)
+                            if (pendingOps.isNotEmpty()) {
+                                flowWriteMutex.withLock {
+                                    val latestOps = offlineStore.loadFlowMutations(scopeKey)
+                                    val merged = offlineStore.applyMutationsToFlow(fetched, latestOps)
+                                    val (rolledMerged, _) = OneHourRepository.rollOverIfNeeded(merged, freshDay)
+                                    flow = rolledMerged
+                                    offlineStore.saveCachedFlow(scopeKey, rolledMerged)
                                     flowMutationVersion += 1L
                                     lastFlowMutationMs = System.currentTimeMillis()
-                                    scope.launch {
-                                        flowWriteMutex.withLock {
-                                            pushLatestFlowUnderLock()
+                                    repository.saveOneHourStepsAndBank(currentSession, idToken, rolledMerged)
+                                        .onSuccess {
+                                            offlineStore.consumeFlowMutationsPrefix(scopeKey, latestOps.size)
+                                            refreshOutboxCount(scopeKey)
+                                        }
+                                }
+                            } else {
+                                val (rolled, rolledChanged) = OneHourRepository.rollOverIfNeeded(fetched, freshDay)
+                                val cooldownOver = System.currentTimeMillis() - lastFlowMutationMs >= 2_500L
+                                if (!flowWriteMutex.isLocked && flowMutationVersion == versionBeforeFetch && (flow == null || cooldownOver)) {
+                                    flow = rolled
+                                    offlineStore.saveCachedFlow(scopeKey, rolled)
+                                    if (rolledChanged) {
+                                        flowMutationVersion += 1L
+                                        lastFlowMutationMs = System.currentTimeMillis()
+                                        scope.launch {
+                                            flowWriteMutex.withLock {
+                                                pushLatestFlowUnderLock(hadQueuedBacklog = false)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                        sessRes.onSuccess { fetchedList -> sessions = fetchedList }
+
+                        sessRes.onSuccess { fetchedList ->
+                            val stillPending = offlineStore.loadPendingSessions(scopeKey)
+                            val combined = OneHourRepository.dedupeFocusSessions(stillPending + fetchedList)
+                            sessions = combined
+                            offlineStore.saveCachedSessions(scopeKey, combined)
+                        }
+
                         liveTimerRes.onSuccess { remoteTimer ->
-                            if (remoteTimer != null) {
+                            if (offlineStore.isTimerSyncDirty(scopeKey)) {
+                                repository.pushLiveTimer(currentSession, idToken, clientId, timer)
+                                    .onSuccess { ut ->
+                                        offlineStore.setTimerSyncDirty(scopeKey, false)
+                                        refreshOutboxCount(scopeKey)
+                                        if (ut.isNotBlank()) authManager.setLastRemoteTimerUpdateTime(ut)
+                                    }
+                            } else if (remoteTimer != null) {
                                 applyRemoteLiveTimerIfNewer(remoteTimer)
                             } else if (timer.active || timer.running || timer.pausedTasks.isNotEmpty()) {
                                 repository.pushLiveTimer(currentSession, idToken, clientId, timer)
@@ -456,22 +594,44 @@ class MainActivity : ComponentActivity() {
                             isOfflineWaiting = false
                             lastSyncedLabel = "Synced"
                         }
+                        refreshOutboxCount(scopeKey)
                         isSyncing = false
                         return
                     }
 
+                    // Ensure even brand-new offline sync launches can create & work on a queue locally
+                    if (flow == null) {
+                        val fallback = OfflineStore.createEmptyFlow(repository.todayDateKey())
+                        flow = fallback
+                        offlineStore.saveCachedFlow(scopeKey, fallback)
+                    }
                     isSyncing = false
                     isOfflineWaiting = true
                     syncError = null
+                    refreshOutboxCount(scopeKey)
+                    } finally {
+                        syncMutex.unlock()
+                    }
                 }
 
                 suspend fun saveFocusRecord(record: FocusSessionRecord) {
-                    val activeSession = session ?: return
-                    sessions = OneHourRepository.dedupeFocusSessions(
+                    val scopeKey = activeScopeKey ?: return
+                    val updated = OneHourRepository.dedupeFocusSessions(
                         listOf(record) + sessions.filterNot { it.id == record.id }
                     )
+                    sessions = updated
+                    offlineStore.saveCachedSessions(scopeKey, updated)
+                    if (isStandaloneActive) return
+
+                    val activeSession = session ?: return
+                    offlineStore.enqueueSessionUpsert(scopeKey, record)
+                    refreshOutboxCount(scopeKey)
                     val idToken = authManager.getValidIdToken(activeSession).getOrNull() ?: return
                     repository.upsertFocusSession(activeSession, idToken, record)
+                        .onSuccess {
+                            offlineStore.removePendingSession(scopeKey, record.id)
+                            refreshOutboxCount(scopeKey)
+                        }
                 }
 
                 fun markTaskStepDoneIfNeeded(stepId: String?, completedAtIso: String) {
@@ -479,7 +639,7 @@ class MainActivity : ComponentActivity() {
                     val step = flow?.steps?.firstOrNull { it.id == stepId } ?: return
                     if (step.done) return
                     val today = repository.todayDateKey()
-                    mutateFlow { cur ->
+                    mutateFlow(OfflineFlowMutation.ToggleStep(stepId, true, completedAtIso)) { cur ->
                         cur.copy(
                             steps = cur.steps.map { st ->
                                 if (st.id == stepId) st.copy(done = true, completedAt = completedAtIso) else st
@@ -611,7 +771,33 @@ class MainActivity : ComponentActivity() {
                     todayKey = freshDay
                     flow?.let { cur ->
                         val (rolled, changed) = OneHourRepository.rollOverIfNeeded(cur, freshDay)
-                        if (changed) mutateFlow { rolled }
+                        if (changed) {
+                            mutateFlow(OfflineFlowMutation.RolloverDay(freshDay)) { rolled }
+                        }
+                    }
+                }
+
+                // Connectivity observer: silently flush offline backlog the moment internet returns
+                DisposableEffect(session?.uid, isStandaloneActive, showLandingChooser) {
+                    val active = session
+                    if (active == null || isStandaloneActive || showLandingChooser) {
+                        onDispose { }
+                    } else {
+                        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                        val callback = object : ConnectivityManager.NetworkCallback() {
+                            override fun onAvailable(network: Network) {
+                                scope.launch {
+                                    syncAllFromCloud(active, verifyHash = false, silent = true)
+                                }
+                            }
+                        }
+                        val req = NetworkRequest.Builder()
+                            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            .build()
+                        runCatching { cm?.registerNetworkCallback(req, callback) }
+                        onDispose {
+                            runCatching { cm?.unregisterNetworkCallback(callback) }
+                        }
                     }
                 }
 
@@ -678,7 +864,9 @@ class MainActivity : ComponentActivity() {
                                     todayKey = freshDay
                                     flow?.let { cur ->
                                         val (rolled, changed) = OneHourRepository.rollOverIfNeeded(cur, freshDay)
-                                        if (changed) mutateFlow { rolled }
+                                        if (changed) {
+                                            mutateFlow(OfflineFlowMutation.RolloverDay(freshDay)) { rolled }
+                                        }
                                     }
                                 }
                                 val active = session
@@ -796,16 +984,64 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val currentSession = session
+                fun switchIntoScope(scopeKey: String, standalone: Boolean) {
+                    val dayNow = repository.todayDateKey()
+                    todayKey = dayNow
+                    val cachedFlow = offlineStore.loadCachedFlow(scopeKey)?.let {
+                        OneHourRepository.rollOverIfNeeded(it, dayNow).first
+                    } ?: if (standalone) OfflineStore.createEmptyFlow(dayNow) else null
+                    flow = cachedFlow
+                    sessions = offlineStore.loadCachedSessions(scopeKey)
+                    val scopedTimer = TimerPersistence.decode(offlineStore.loadScopedTimerJson(scopeKey))
+                    timer = scopedTimer
+                    authManager.saveTimerStateJson(TimerPersistence.encode(scopedTimer))
+                    isOfflineWaiting = false
+                    syncError = null
+                    isSyncing = !standalone && cachedFlow == null
+                    refreshOutboxCount(scopeKey)
+                }
+
+                val activeDisplaySession: PairedSession? = when {
+                    isStandaloneActive && !showLandingChooser -> PairedSession(
+                        uid = "local",
+                        email = standaloneProfile?.identifier ?: "Offline on Phone",
+                        displayName = standaloneProfile?.displayName ?: "Local Focus",
+                        pairingHash = "",
+                        hashDigest = "",
+                        refreshToken = "",
+                        apiKey = "",
+                        projectId = "",
+                        siteUrl = "https://seen-tasks.vercel.app",
+                    )
+                    !showLandingChooser -> session
+                    else -> null
+                }
                 val versionLabel = "v${BuildConfig.VERSION_NAME}"
-                if (currentSession == null) {
+                if (activeDisplaySession == null) {
                     QrScanScreen(
                         isConnecting = pairingBusy,
                         errorMessage = pairingError,
                         appVersionLabel = versionLabel,
                         hasUpdateAvailable = availableUpdate != null,
+                        savedSyncSession = savedSyncSession,
+                        savedStandaloneProfile = standaloneProfile,
                         onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
                         onClearError = { pairingError = null },
+                        onResumeSyncSession = {
+                            val saved = savedSyncSession ?: return@QrScanScreen
+                            offlineStore.setStandaloneMode(false)
+                            isStandaloneActive = false
+                            showLandingChooser = false
+                            switchIntoScope(offlineStore.scopeForSync(saved.uid), standalone = false)
+                        },
+                        onStartStandaloneApp = { profile ->
+                            offlineStore.saveStandaloneProfile(profile)
+                            offlineStore.setStandaloneMode(true)
+                            standaloneProfile = profile
+                            isStandaloneActive = true
+                            showLandingChooser = false
+                            switchIntoScope(offlineStore.scopeForStandalone(), standalone = true)
+                        },
                         onScannedOrPasted = { raw ->
                             if (pairingBusy) return@QrScanScreen
                             pairingBusy = true
@@ -827,8 +1063,12 @@ class MainActivity : ComponentActivity() {
                                 when (val verify = authManager.verifyRemoteHash(parsed, idToken)) {
                                     HashVerifyResult.Valid -> {
                                         authManager.saveSession(parsed)
-                                        session = parsed
+                                        offlineStore.setStandaloneMode(false)
+                                        isStandaloneActive = false
+                                        showLandingChooser = false
+                                        savedSyncSession = parsed
                                         pairingBusy = false
+                                        switchIntoScope(offlineStore.scopeForSync(parsed.uid), standalone = false)
                                     }
                                     is HashVerifyResult.Revoked -> {
                                         pairingBusy = false
@@ -843,6 +1083,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 } else {
+                    val currentSession = activeDisplaySession
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -851,8 +1092,10 @@ class MainActivity : ComponentActivity() {
                     ) {
                         SeenSharedTopBar(
                             session = currentSession,
-                            showSyncing = isSyncing || isOfflineWaiting || flow == null,
-                            isOfflineWaiting = isOfflineWaiting,
+                            isStandaloneMode = isStandaloneActive,
+                            pendingOutboxCount = pendingOutboxCount,
+                            showSyncing = !isStandaloneActive && (isSyncing || isOfflineWaiting || flow == null),
+                            isOfflineWaiting = !isStandaloneActive && isOfflineWaiting,
                             syncError = syncError,
                             lastSyncedLabel = lastSyncedLabel,
                             appVersionLabel = versionLabel,
@@ -860,7 +1103,11 @@ class MainActivity : ComponentActivity() {
                             onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
                             onOpenSettings = { showSettingsDialog = true },
                             onRefreshSync = {
-                                scope.launch { syncAllFromCloud(currentSession, verifyHash = true) }
+                                if (!isStandaloneActive) {
+                                    session?.let { s ->
+                                        scope.launch { syncAllFromCloud(s, verifyHash = true) }
+                                    }
+                                }
                             },
                             onRequestUnlink = { showUnlinkDialog = true },
                         )
@@ -876,16 +1123,16 @@ class MainActivity : ComponentActivity() {
                                     onAddTask = { title ->
                                         val clean = title.trim().take(120)
                                         val today = repository.todayDateKey()
-                                        mutateFlow { f ->
-                                            val catId = f.categories.firstOrNull()?.id ?: "cat-main"
-                                            val newStep = OneHourStep(
-                                                id = UUID.randomUUID().toString(),
-                                                title = clean,
-                                                done = false,
-                                                categoryId = catId,
-                                                dateKey = today,
-                                                createdAt = Instant.now().toString(),
-                                            )
+                                        val catId = flow?.categories?.firstOrNull()?.id ?: "cat-main"
+                                        val newStep = OneHourStep(
+                                            id = UUID.randomUUID().toString(),
+                                            title = clean,
+                                            done = false,
+                                            categoryId = catId,
+                                            dateKey = today,
+                                            createdAt = Instant.now().toString(),
+                                        )
+                                        mutateFlow(OfflineFlowMutation.AddStep(newStep)) { f ->
                                             val updatedBank = (listOf(clean) + f.taskBank)
                                                 .distinctBy { it.lowercase() }
                                                 .take(150)
@@ -903,7 +1150,7 @@ class MainActivity : ComponentActivity() {
                                         if (nextDone && timer.pausedTasks.containsKey(target.id)) {
                                             persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
                                         }
-                                        mutateFlow { f ->
+                                        mutateFlow(OfflineFlowMutation.ToggleStep(target.id, nextDone, nextCompletedAt)) { f ->
                                             f.copy(
                                                 steps = f.steps.map {
                                                     if (it.id == target.id) it.copy(done = nextDone, completedAt = nextCompletedAt) else it
@@ -918,20 +1165,20 @@ class MainActivity : ComponentActivity() {
                                         } else if (timer.pausedTasks.containsKey(target.id)) {
                                             persistAndPushTimer(timer.copy(pausedTasks = timer.pausedTasks - target.id))
                                         }
-                                        mutateFlow { f ->
+                                        mutateFlow(OfflineFlowMutation.DeleteStep(target.id)) { f ->
                                             f.copy(steps = f.steps.filterNot { it.id == target.id })
                                         }
                                     },
                                     onRemoveSuggestion = { title ->
                                         val targetLower = title.trim().lowercase()
-                                        mutateFlow { f ->
+                                        mutateFlow(OfflineFlowMutation.RemoveBankTitle(targetLower)) { f ->
                                             f.copy(taskBank = f.taskBank.filterNot { it.trim().lowercase() == targetLower })
                                         }
                                     },
                                     onClearTodaySteps = {
                                         val today = repository.todayDateKey()
                                         persistAndPushTimer(TimerUiState())
-                                        mutateFlow { f ->
+                                        mutateFlow(OfflineFlowMutation.ClearSteps(today)) { f ->
                                             val nextBank = (f.steps.map { it.title } + f.taskBank)
                                                 .distinctBy { it.trim().lowercase() }
                                                 .take(150)
@@ -1238,25 +1485,58 @@ class MainActivity : ComponentActivity() {
                 if (showUnlinkDialog) {
                     AlertDialog(
                         onDismissRequest = { showUnlinkDialog = false },
-                        title = { Text("Unlink SeenTasks Account?") },
-                        text = { Text("You will return to the Scan QR screen. You can scan a new QR from desktop Sep 1 hr anytime.") },
+                        title = {
+                            Text(
+                                if (isStandaloneActive) "Switch Mode?" else "Switch Mode or Unlink?"
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = when {
+                                    isStandaloneActive ->
+                                        "Your local standalone tasks & sessions stay saved on this phone. You can pair with Desktop or resume local mode anytime."
+                                    pendingOutboxCount > 0 ->
+                                        "You have $pendingOutboxCount unsynced offline changes queued. Switching modes keeps them safely cached until you resume Sync — unlinking clears your Desktop pairing."
+                                    else ->
+                                        "Return to the landing page to switch to Standalone App Mode, or permanently unlink your paired Desktop account."
+                                },
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                            )
+                        },
                         confirmButton = {
                             TextButton(
                                 onClick = {
                                     showUnlinkDialog = false
-                                    authManager.clearSession()
-                                    session = null
-                                    flow = null
-                                    sessions = emptyList()
-                                    pairingError = null
+                                    offlineStore.setStandaloneMode(false)
+                                    isStandaloneActive = false
+                                    showLandingChooser = true
                                 }
                             ) {
-                                Text("Unlink", color = SeenColors.Error)
+                                Text("Switch Mode", color = SeenColors.PrimaryActive)
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { showUnlinkDialog = false }) {
-                                Text("Cancel")
+                            Row {
+                                if (!isStandaloneActive) {
+                                    TextButton(
+                                        onClick = {
+                                            showUnlinkDialog = false
+                                            authManager.clearSession()
+                                            savedSyncSession = null
+                                            showLandingChooser = false
+                                            flow = null
+                                            sessions = emptyList()
+                                            pendingOutboxCount = 0
+                                            pairingError = null
+                                        }
+                                    ) {
+                                        Text("Unlink", color = SeenColors.Error)
+                                    }
+                                }
+                                TextButton(onClick = { showUnlinkDialog = false }) {
+                                    Text("Cancel")
+                                }
                             }
                         },
                     )
@@ -1308,6 +1588,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SeenSharedTopBar(
     session: PairedSession,
+    isStandaloneMode: Boolean,
+    pendingOutboxCount: Int,
     showSyncing: Boolean,
     isOfflineWaiting: Boolean,
     syncError: String?,
@@ -1319,25 +1601,26 @@ private fun SeenSharedTopBar(
     onRefreshSync: () -> Unit,
     onRequestUnlink: () -> Unit,
 ) {
-    val badgeBg = when {
-        syncError != null -> SeenColors.ErrorBg
-        showSyncing -> Color(0xFFFFF5E8)
-        else -> SeenColors.SuccessBg
-    }
     val badgeDot = when {
+        isStandaloneMode -> SeenColors.Primary
         syncError != null -> SeenColors.Error
+        isOfflineWaiting || pendingOutboxCount > 0 -> SeenColors.Amber
         showSyncing -> SeenColors.Amber
         else -> SeenColors.Success
     }
     val badgeText = when {
+        isStandaloneMode -> "Local App"
         syncError != null -> "Sync issue"
-        isOfflineWaiting -> "Connecting…"
+        isOfflineWaiting && pendingOutboxCount > 0 -> "Offline · $pendingOutboxCount queued"
+        isOfflineWaiting -> "Offline"
+        pendingOutboxCount > 0 -> "Syncing $pendingOutboxCount…"
         showSyncing -> "Syncing…"
         else -> lastSyncedLabel
     }
     val badgeTextColor = when {
+        isStandaloneMode -> SeenColors.PrimaryActive
         syncError != null -> SeenColors.Error
-        showSyncing -> Color(0xFF9A5518)
+        isOfflineWaiting || showSyncing || pendingOutboxCount > 0 -> Color(0xFF9A5518)
         else -> SeenColors.SuccessText
     }
 
@@ -1371,7 +1654,7 @@ private fun SeenSharedTopBar(
                             .clip(CircleShape)
                             .background(badgeDot)
                     )
-                    if (showSyncing || syncError != null || isOfflineWaiting) {
+                    if (isStandaloneMode || showSyncing || syncError != null || isOfflineWaiting || pendingOutboxCount > 0) {
                         Text(
                             text = badgeText,
                             fontSize = 11.sp,
@@ -1415,17 +1698,19 @@ private fun SeenSharedTopBar(
                         }
                     }
                 }
-                IconButton(onClick = onRefreshSync) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh sync",
-                        tint = SeenColors.Ink,
-                    )
+                if (!isStandaloneMode) {
+                    IconButton(onClick = onRefreshSync) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh sync",
+                            tint = SeenColors.Ink,
+                        )
+                    }
                 }
                 IconButton(onClick = onRequestUnlink) {
                     Icon(
-                        imageVector = Icons.Rounded.LinkOff,
-                        contentDescription = "Unlink QR account",
+                        imageVector = if (isStandaloneMode) Icons.Rounded.SwapHoriz else Icons.Rounded.LinkOff,
+                        contentDescription = "Switch mode or unlink",
                         tint = SeenColors.Muted,
                     )
                 }

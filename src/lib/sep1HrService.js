@@ -7,7 +7,7 @@ export const SEP_1HR_APK_URL = "/apk/seen-1hr.apk";
 export const SEP_1HR_APP_META = {
   name: "Seen 1hr",
   packageName: "com.arigatolabs.seen1hr",
-  version: "1.6.1",
+  version: "1.7.0",
   fileName: "seen-1hr.apk",
   localPath: "apk/seen-1hr.apk",
 };

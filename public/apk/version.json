@@ -1,7 +1,53 @@
 {
-  "versionCode": 16,
-  "versionName": "1.6.1",
+  "versionCode": 17,
+  "versionName": "1.7.0",
   "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
-  "notes": "Completion tune loops continuously until you tap Done & Dismiss, Extend, or Stop Tune",
-  "updatedAt": "2026-12-02T09:06:00Z"
+  "notes": "Offline-First mode, 2-mode landing page, and structured update notes",
+  "updatedAt": "2026-12-03T06:00:00Z",
+  "releases": [
+    {
+      "versionCode": 17,
+      "versionName": "1.7.0",
+      "updatedAt": "2026-12-03T06:00:00Z",
+      "points": [
+        "Dual-mode landing: Sync with Desktop or Use as Standalone App (local phone only)",
+        "Offline-first queue: add, finish, delete tasks & run timer even with zero internet",
+        "Hidden silent reconnect sync merges phone & desktop changes automatically",
+        "Missed + latest update changes now appear together in clear points"
+      ]
+    },
+    {
+      "versionCode": 16,
+      "versionName": "1.6.1",
+      "updatedAt": "2026-12-02T09:10:00Z",
+      "points": [
+        "Completion tune loops until stopped or dismissed on the lock screen"
+      ]
+    },
+    {
+      "versionCode": 15,
+      "versionName": "1.6.0",
+      "updatedAt": "2026-12-02T09:01:00Z",
+      "points": [
+        "Lock-screen finish display with brand logo & floating timer overlay",
+        "Custom completion tunes & in-app timer settings dialog"
+      ]
+    },
+    {
+      "versionCode": 14,
+      "versionName": "1.5.4",
+      "updatedAt": "2026-12-02T08:01:00Z",
+      "points": [
+        "Midnight rollover banner & Shifted · Yesterday badge with progress kept"
+      ]
+    },
+    {
+      "versionCode": 13,
+      "versionName": "1.5.3",
+      "updatedAt": "2026-12-01T20:00:00Z",
+      "points": [
+        "Deduplicated focus logs & collapsible day cards in Logs tab"
+      ]
+    }
+  ]
 }

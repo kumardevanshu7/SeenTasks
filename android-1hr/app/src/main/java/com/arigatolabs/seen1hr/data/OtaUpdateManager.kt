@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -114,6 +115,14 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
                             .ifBlank { VERCEL_APK }
                         val notes = json.optString("notes", "New update available.").trim()
                         val updatedAt = json.optString("updatedAt", "").trim()
+                        val missedReleases = parseMissedReleases(
+                            json = json,
+                            remoteCode = remoteCode,
+                            remoteName = remoteName,
+                            fallbackNotes = notes,
+                            remoteUpdatedAt = updatedAt,
+                            installedCode = BuildConfig.VERSION_CODE,
+                        )
 
                         if (remoteCode > 0 && remoteName.isNotEmpty()) {
                             if (bestInfo == null || remoteCode > bestInfo!!.versionCode) {
@@ -123,6 +132,7 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
                                     apkUrl = apkUrl,
                                     notes = notes,
                                     updatedAt = updatedAt,
+                                    missedReleases = missedReleases,
                                 )
                                 bestSource = ep.label
                             }
@@ -248,6 +258,71 @@ class OtaUpdateManager(private val httpClient: OkHttpClient) {
             }
             Result.failure(lastErr ?: IllegalStateException("APK download failed."))
         }
+    }
+
+    private fun parseMissedReleases(
+        json: JSONObject,
+        remoteCode: Int,
+        remoteName: String,
+        fallbackNotes: String,
+        remoteUpdatedAt: String,
+        installedCode: Int,
+    ): List<OtaReleaseEntry> {
+        val rawArr: JSONArray? = json.optJSONArray("releases")
+        val collected = mutableListOf<OtaReleaseEntry>()
+        if (rawArr != null) {
+            for (i in 0 until rawArr.length()) {
+                val obj = rawArr.optJSONObject(i) ?: continue
+                val code = obj.optInt("versionCode", 0)
+                val name = obj.optString("versionName", "").trim()
+                if (code <= installedCode || code > remoteCode || name.isEmpty()) continue
+                val points = mutableListOf<String>()
+                val ptsArr = obj.optJSONArray("points")
+                if (ptsArr != null) {
+                    for (j in 0 until ptsArr.length()) {
+                        val pt = ptsArr.optString(j, "").trim()
+                        if (pt.isNotEmpty()) points.add(pt)
+                    }
+                }
+                if (points.isEmpty()) {
+                    val itemNotes = obj.optString("notes", "").trim()
+                    if (itemNotes.isNotEmpty()) points.addAll(splitNotesToPoints(itemNotes))
+                }
+                if (points.isNotEmpty()) {
+                    collected.add(
+                        OtaReleaseEntry(
+                            versionCode = code,
+                            versionName = name,
+                            points = points,
+                            updatedAt = obj.optString("updatedAt", "").trim(),
+                        )
+                    )
+                }
+            }
+        }
+        val sorted = collected
+            .distinctBy { it.versionCode }
+            .sortedByDescending { it.versionCode }
+            .toMutableList()
+        if (sorted.none { it.versionCode == remoteCode } && fallbackNotes.isNotBlank()) {
+            sorted.add(
+                0,
+                OtaReleaseEntry(
+                    versionCode = remoteCode,
+                    versionName = remoteName,
+                    points = splitNotesToPoints(fallbackNotes),
+                    updatedAt = remoteUpdatedAt,
+                )
+            )
+        }
+        return sorted
+    }
+
+    private fun splitNotesToPoints(notes: String): List<String> {
+        val byLines = notes.split('\n', ';')
+            .map { it.trim().trimStart('•', '-', '*').trim() }
+            .filter { it.isNotEmpty() }
+        return if (byLines.isNotEmpty()) byLines else listOf(notes.trim())
     }
 
     private fun readApkVersionCode(context: Context, apkFile: File): Long? {

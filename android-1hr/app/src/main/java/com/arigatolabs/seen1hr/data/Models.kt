@@ -113,12 +113,20 @@ data class RemoteLiveTimer(
     val updatedAtMs: Long,
 )
 
+data class OtaReleaseEntry(
+    val versionCode: Int,
+    val versionName: String,
+    val points: List<String>,
+    val updatedAt: String = "",
+)
+
 data class OtaReleaseInfo(
     val versionCode: Int,
     val versionName: String,
     val apkUrl: String,
     val notes: String,
     val updatedAt: String,
+    val missedReleases: List<OtaReleaseEntry> = emptyList(),
 )
 
 sealed interface HashVerifyResult {

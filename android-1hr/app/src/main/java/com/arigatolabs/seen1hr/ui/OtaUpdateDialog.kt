@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arigatolabs.seen1hr.BuildConfig
+import com.arigatolabs.seen1hr.data.OtaReleaseEntry
 import com.arigatolabs.seen1hr.data.OtaReleaseInfo
 import com.arigatolabs.seen1hr.data.OtaUiState
 import java.io.File
@@ -137,6 +141,7 @@ fun OtaUpdateDialog(
                 },
                 title = { Text("New Update v${state.info.versionName}") },
                 text = {
+                    val missed = state.info.missedReleases
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Installed: v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) → Latest: v${state.info.versionName} (#${state.info.versionCode})",
@@ -149,7 +154,31 @@ fun OtaUpdateDialog(
                             fontSize = 11.sp,
                             color = SeenColors.Muted,
                         )
-                        if (state.info.notes.isNotBlank()) {
+                        if (missed.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                missed.forEachIndexed { idx, entry ->
+                                    if (idx == 1) {
+                                        Text(
+                                            text = "PREVIOUS MISSED UPDATES",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp,
+                                            color = SeenColors.Muted,
+                                        )
+                                    }
+                                    OtaReleaseEntryCard(
+                                        entry = entry,
+                                        isLatest = idx == 0,
+                                    )
+                                }
+                            }
+                        } else if (state.info.notes.isNotBlank()) {
                             Text(
                                 text = state.info.notes,
                                 fontSize = 13.sp,
@@ -367,6 +396,42 @@ fun OtaUpdateDialog(
                     TextButton(onClick = onDismiss) { Text("Close") }
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun OtaReleaseEntryCard(
+    entry: OtaReleaseEntry,
+    isLatest: Boolean,
+) {
+    Surface(
+        color = if (isLatest) SeenColors.SurfaceCard else SeenColors.SurfaceSoft,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = if (isLatest) {
+                    "LATEST · v${entry.versionName} (#${entry.versionCode})"
+                } else {
+                    "v${entry.versionName} (#${entry.versionCode})"
+                },
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isLatest) SeenColors.PrimaryActive else SeenColors.Ink,
+            )
+            entry.points.forEach { point ->
+                Text(
+                    text = "• $point",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = SeenColors.Body,
+                )
+            }
         }
     }
 }
