@@ -1,10 +1,19 @@
 {
-  "versionCode": 17,
-  "versionName": "1.7.0",
+  "versionCode": 18,
+  "versionName": "1.7.1",
   "apkUrl": "https://seen-tasks.vercel.app/apk/seen-1hr.apk",
-  "notes": "Offline-First mode, 2-mode landing page, and structured update notes",
-  "updatedAt": "2026-12-03T06:00:00Z",
+  "notes": "Google Sign-In in App Mode & Desktop-to-Phone live timer sync fix",
+  "updatedAt": "2026-12-03T06:18:00Z",
   "releases": [
+    {
+      "versionCode": 18,
+      "versionName": "1.7.1",
+      "updatedAt": "2026-12-03T06:18:00Z",
+      "points": [
+        "Fixed Desktop-to-Phone live timer sync so running & paused Desktop timers mirror cleanly",
+        "Added Sign in with Google inside Standalone App Mode (local phone-only data kept private)"
+      ]
+    },
     {
       "versionCode": 17,
       "versionName": "1.7.0",

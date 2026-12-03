@@ -28,6 +28,7 @@ const TeamPage = lazy(() => import("./pages/TeamPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const ExplorePage = lazy(() => import("./pages/ExplorePage"));
 const Sep1HrPage = lazy(() => import("./pages/Sep1HrPage"));
+const MobileAuthPage = lazy(() => import("./pages/MobileAuthPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
@@ -55,6 +56,7 @@ export default function App() {
       <Suspense fallback={<RouteFallback />}>
         <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/mobile-auth" element={<MobileAuthPage />} />
 
         <Route element={<LegalLayout />}>
           <Route path="guide" element={<GuidePage />} />

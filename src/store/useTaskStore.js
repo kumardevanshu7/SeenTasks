@@ -193,17 +193,23 @@ function scheduleLiveTimerSync(focusTimer, pausedTaskTimers, immediate = false) 
 
   const pushNow = () => {
     const directUid = auth.currentUser?.uid;
+    const handleErr = (label, err) => {
+      console.warn(label, err);
+      if (lastPushedTimerSignature === sig) lastPushedTimerSignature = "";
+    };
     if (directUid) {
-      upsertLiveTimerState(directUid, focusTimer, pausedTaskTimers).catch((err) => {
-        console.warn("Live timer sync failed:", err);
-      });
+      upsertLiveTimerState(directUid, focusTimer, pausedTaskTimers).catch((err) =>
+        handleErr("Live timer sync failed:", err)
+      );
       return;
     }
     getAuthenticatedUid().then((uid) => {
       if (uid) {
         upsertLiveTimerState(uid, focusTimer, pausedTaskTimers).catch((err) =>
-          console.warn("Deferred live timer sync failed:", err)
+          handleErr("Deferred live timer sync failed:", err)
         );
+      } else if (lastPushedTimerSignature === sig) {
+        lastPushedTimerSignature = "";
       }
     });
   };

@@ -75,6 +75,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.arigatolabs.seen1hr.data.AuthPairingManager
 import com.arigatolabs.seen1hr.data.FocusSessionRecord
+import com.arigatolabs.seen1hr.data.GoogleAuthCallback
 import com.arigatolabs.seen1hr.data.HashVerifyResult
 import com.arigatolabs.seen1hr.data.OfflineFlowMutation
 import com.arigatolabs.seen1hr.data.OfflineStore
@@ -119,8 +120,33 @@ private enum class AppTab(val label: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    private var googleSignInEvent by mutableStateOf<GoogleAuthCallback?>(null)
+
+    private fun handleDeepLinkIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "seen1hr" && data.host == "auth") {
+            val email = data.getQueryParameter("email")?.trim().orEmpty()
+            val name = data.getQueryParameter("name")?.trim().orEmpty()
+            if (email.isNotBlank() || name.isNotBlank()) {
+                googleSignInEvent = GoogleAuthCallback(
+                    id = System.currentTimeMillis(),
+                    name = name,
+                    email = email,
+                )
+                setIntent(Intent())
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLinkIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleDeepLinkIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
                 android.graphics.Color.TRANSPARENT,
@@ -235,10 +261,6 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun applyRemoteLiveTimerIfNewer(remote: RemoteLiveTimer) {
-                    if (remote.sourceClientId == clientId) return
-                    val lastSeen = authManager.getLastRemoteTimerUpdateTime()
-                    if (remote.updateTime.isNotBlank() && remote.updateTime == lastSeen) return
-
                     val computedLeft = if (remote.running && remote.targetEndTime != null && remote.targetEndTime > 0L) {
                         ((remote.targetEndTime - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
                     } else {
@@ -249,9 +271,32 @@ class MainActivity : ComponentActivity() {
                     val nextCompleted = !nextRunning && (computedLeft <= 0 || remote.autoCompleted)
                     val nextPausedFlag = !nextRunning && !nextCompleted &&
                         (remote.active || (remote.taskId != null && computedLeft < remote.durationSeconds))
+                    val nextActive = remote.active || nextRunning || nextPausedFlag
+
+                    val localAlreadyMatches =
+                        timer.running == nextRunning &&
+                        timer.active == nextActive &&
+                        timer.paused == nextPausedFlag &&
+                        timer.completed == nextCompleted &&
+                        timer.taskId == remote.taskId &&
+                        timer.durationSeconds == remote.durationSeconds &&
+                        timer.extendedMinutes == remote.extendedMinutes &&
+                        timer.pausedTasks == remote.pausedTasks &&
+                        kotlin.math.abs(timer.secondsLeft - computedLeft) <= 2
+
+                    val isLocalIdle = !timer.running && !timer.active && !timer.paused && timer.pausedTasks.isEmpty()
+                    val remoteHasState = nextRunning || nextPausedFlag || remote.pausedTasks.isNotEmpty() || nextActive
+                    val lastSeen = authManager.getLastRemoteTimerUpdateTime()
+
+                    if (remote.sourceClientId == clientId && (localAlreadyMatches || !isLocalIdle || !remoteHasState)) return
+                    if (remote.updateTime.isNotBlank() && remote.updateTime == lastSeen && !(isLocalIdle && remoteHasState)) return
+                    if (localAlreadyMatches) {
+                        if (remote.updateTime.isNotBlank()) authManager.setLastRemoteTimerUpdateTime(remote.updateTime)
+                        return
+                    }
 
                     val updated = TimerUiState(
-                        active = remote.active || nextRunning || nextPausedFlag,
+                        active = nextActive,
                         running = nextRunning,
                         paused = nextPausedFlag,
                         completed = nextCompleted,
@@ -835,7 +880,10 @@ class MainActivity : ComponentActivity() {
 
                                 val diskTimer = TimerPersistence.decode(authManager.loadTimerStateJson())
                                 val pendingLog = TimerAlarmScheduler.consumePendingFirestoreLog(applicationContext)
-                                if (diskTimer != timer || pendingLog != null) {
+                                val backgroundCompleted = diskTimer.completed && !timer.completed
+                                val backgroundSessionChanged = diskTimer.sessionId != timer.sessionId &&
+                                    (!diskTimer.running || diskTimer.endTimeMs != timer.endTimeMs)
+                                if (pendingLog != null || backgroundCompleted || backgroundSessionChanged) {
                                     timer = diskTimer
                                     if (pendingLog != null) {
                                         val (sid, completedIso) = pendingLog
@@ -995,6 +1043,14 @@ class MainActivity : ComponentActivity() {
                     val scopedTimer = TimerPersistence.decode(offlineStore.loadScopedTimerJson(scopeKey))
                     timer = scopedTimer
                     authManager.saveTimerStateJson(TimerPersistence.encode(scopedTimer))
+                    if (!standalone) {
+                        authManager.setLastRemoteTimerUpdateTime("")
+                        val isTimerIdle = !scopedTimer.running && !scopedTimer.active &&
+                            !scopedTimer.paused && scopedTimer.pausedTasks.isEmpty()
+                        if (isTimerIdle) {
+                            offlineStore.setTimerSyncDirty(scopeKey, false)
+                        }
+                    }
                     isOfflineWaiting = false
                     syncError = null
                     isSyncing = !standalone && cachedFlow == null
@@ -1016,6 +1072,11 @@ class MainActivity : ComponentActivity() {
                     !showLandingChooser -> session
                     else -> null
                 }
+                LaunchedEffect(googleSignInEvent?.id) {
+                    if (googleSignInEvent != null) {
+                        showLandingChooser = true
+                    }
+                }
                 val versionLabel = "v${BuildConfig.VERSION_NAME}"
                 if (activeDisplaySession == null) {
                     QrScanScreen(
@@ -1025,6 +1086,8 @@ class MainActivity : ComponentActivity() {
                         hasUpdateAvailable = availableUpdate != null,
                         savedSyncSession = savedSyncSession,
                         savedStandaloneProfile = standaloneProfile,
+                        googleAuthCallback = googleSignInEvent,
+                        onConsumeGoogleAuth = { googleSignInEvent = null },
                         onCheckUpdate = { checkOtaUpdate(userInitiated = true) },
                         onClearError = { pairingError = null },
                         onResumeSyncSession = {

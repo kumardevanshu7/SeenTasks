@@ -129,6 +129,12 @@ data class OtaReleaseInfo(
     val missedReleases: List<OtaReleaseEntry> = emptyList(),
 )
 
+data class GoogleAuthCallback(
+    val id: Long,
+    val name: String,
+    val email: String,
+)
+
 sealed interface HashVerifyResult {
     data object Valid : HashVerifyResult
     data class Revoked(val reason: String) : HashVerifyResult

@@ -1,7 +1,10 @@
 package com.arigatolabs.seen1hr.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.arigatolabs.seen1hr.data.GoogleAuthCallback
 import com.arigatolabs.seen1hr.data.PairedSession
 import com.arigatolabs.seen1hr.data.StandaloneProfile
 import com.google.zxing.BarcodeFormat
@@ -92,6 +97,8 @@ fun QrScanScreen(
     hasUpdateAvailable: Boolean,
     savedSyncSession: PairedSession? = null,
     savedStandaloneProfile: StandaloneProfile? = null,
+    googleAuthCallback: GoogleAuthCallback? = null,
+    onConsumeGoogleAuth: () -> Unit = {},
     onCheckUpdate: () -> Unit,
     onScannedOrPasted: (String) -> Unit,
     onResumeSyncSession: () -> Unit = {},
@@ -116,7 +123,18 @@ fun QrScanScreen(
     var localIdentifier by remember {
         mutableStateOf(savedStandaloneProfile?.identifier ?: savedSyncSession?.email ?: "")
     }
+    var signedInWithGoogle by remember { mutableStateOf(false) }
     var showLocalConfirmDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(googleAuthCallback?.id) {
+        val cb = googleAuthCallback ?: return@LaunchedEffect
+        selectedMode = LandingMode.StandaloneApp
+        if (cb.name.isNotBlank()) localName = cb.name
+        if (cb.email.isNotBlank()) localIdentifier = cb.email
+        signedInWithGoogle = true
+        showLocalConfirmDialog = true
+        onConsumeGoogleAuth()
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -471,10 +489,48 @@ fun QrScanScreen(
                     }
 
                     Text(
-                        text = "Use Seen 1hr completely offline on this phone — no internet or QR needed. Tasks, timer, logs & analytics stay locally inside this app.",
+                        text = "Use Seen 1hr locally on this phone — no QR needed. Sign in with Google or fill in details manually (even offline).",
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         color = SeenColors.Body,
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            onClearError()
+                            val authUrl = Uri.parse("$DEFAULT_MAIN_SITE_URL/mobile-auth?app=seen1hr")
+                            val customTabBundle = Bundle().apply {
+                                putBinder("android.support.customtabs.extra.SESSION", null)
+                            }
+                            val customTabIntent = Intent(Intent.ACTION_VIEW, authUrl).apply {
+                                putExtras(customTabBundle)
+                                putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xFFFAF9F5.toInt())
+                            }
+                            runCatching { context.startActivity(customTabIntent) }
+                                .onFailure {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, authUrl))
+                                    }
+                                }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, SeenColors.Hairline),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (signedInWithGoogle) "G  Signed in · Switch Google account" else "G  Sign in with Google",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SeenColors.Ink,
+                        )
+                    }
+
+                    Text(
+                        text = "OR CONTINUE LOCALLY",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = SeenColors.Muted,
                     )
 
                     OutlinedTextField(
